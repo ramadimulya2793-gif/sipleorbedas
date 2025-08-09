@@ -1,0 +1,12 @@
+{
+  "name": "upload-payment-proofs",
+  "version": "1.0.0",
+  "description": "Upload payment proof files to Supabase Storage",
+  "main": "upload_payment_proofs.js",
+  "scripts": {
+    "upload": "node upload_payment_proofs.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.38.0"
+  }
+} 
