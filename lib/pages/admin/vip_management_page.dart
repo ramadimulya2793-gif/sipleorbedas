@@ -131,12 +131,18 @@ class _VipManagementPageState extends State<VipManagementPage> {
 
   Future<void> _performOverride(Map<String, dynamic> booking) async {
     try {
+      // Prepare cancelled_reason string
+      String cancelledReason = 'Override pimpinan';
+      print('Cancelled reason length: ${cancelledReason.length}');
+      if (cancelledReason.length > 20) {
+        cancelledReason = cancelledReason.substring(0, 20);
+      }
+      print('Cancelled reason to send: $cancelledReason');
+
       // Update booking status
       await _supabase.from('bookings').update({
         'status': 'cancelled_by_override',
-        'cancelled_reason': ('Override pimpinan'.length > 20)
-            ? 'Override pimpinan'.substring(0, 20)
-            : 'Override pimpinan',
+        'cancelled_reason': cancelledReason,
         'cancelled_at': DateTime.now().toIso8601String(),
       }).eq('id', booking['id']);
 
