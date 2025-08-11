@@ -15,6 +15,10 @@ class _SearchPageState extends State<SearchPage> {
   List<Map<String, dynamic>> _allFields = [];
   bool _isLoading = true;
   String _searchQuery = '';
+  String? _selectedJenisRetribusi;
+  String? _selectedKategori;
+  List<String> _jenisRetribusiList = [];
+  List<String> _kategoriList = [];
 
   @override
   void initState() {
@@ -63,7 +67,23 @@ class _SearchPageState extends State<SearchPage> {
       print('📊 Ditemukan ${fields.length} lapangan dari database');
 
       if (mounted) {
+        // Extract unique jenis retribusi and kategori
+        Set<String> jenisRetribusiSet = {};
+        Set<String> kategoriSet = {};
+
+        for (var field in fields) {
+          if (field['jenis_retribusi'] != null) {
+            jenisRetribusiSet.add(field['jenis_retribusi'].toString());
+          }
+          if (field['category'] != null) {
+            kategoriSet.add(field['category'].toString());
+          }
+        }
+
         setState(() {
+          _jenisRetribusiList = jenisRetribusiSet.toList()..sort();
+          _kategoriList = kategoriSet.toList()..sort();
+
           _allFields = fields.map((field) {
             print(
                 '🏟️ Memproses lapangan: ${field['name']} (ID: ${field['id']})');
@@ -106,6 +126,8 @@ class _SearchPageState extends State<SearchPage> {
               'id': field['id'],
               'type': field['type'],
               'status': field['status'],
+              'jenis_retribusi': field['jenis_retribusi'] ?? 'N/A',
+              'kategori': field['category'] ?? 'N/A',
             };
           }).toList();
 
@@ -126,11 +148,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   List<Map<String, dynamic>> get _filteredFields {
-    if (_searchQuery.isEmpty) {
-      return _allFields;
-    }
     return _allFields.where((field) {
-      return field['name']
+      final matchesQuery = _searchQuery.isEmpty ||
+          field['name']
               .toString()
               .toLowerCase()
               .contains(_searchQuery.toLowerCase()) ||
@@ -138,6 +158,16 @@ class _SearchPageState extends State<SearchPage> {
               .toString()
               .toLowerCase()
               .contains(_searchQuery.toLowerCase());
+
+      final matchesJenisRetribusi = _selectedJenisRetribusi == null ||
+          _selectedJenisRetribusi == 'Semua' ||
+          field['jenis_retribusi'] == _selectedJenisRetribusi;
+
+      final matchesKategori = _selectedKategori == null ||
+          _selectedKategori == 'Semua' ||
+          field['kategori'] == _selectedKategori;
+
+      return matchesQuery && matchesJenisRetribusi && matchesKategori;
     }).toList();
   }
 
@@ -170,6 +200,64 @@ class _SearchPageState extends State<SearchPage> {
       ),
       body: Column(
         children: [
+          // Filter Dropdowns
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    decoration: InputDecoration(
+                      labelText: 'Jenis Retribusi',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                    ),
+                    value: _selectedJenisRetribusi ?? 'Semua',
+                    items: ['Semua', ..._jenisRetribusiList].map((jenis) {
+                      return DropdownMenuItem(
+                        value: jenis,
+                        child: Text(jenis),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      setState(() {
+                        _selectedJenisRetribusi = value;
+                      });
+                    },
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    decoration: InputDecoration(
+                      labelText: 'Kategori',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                    ),
+                    value: _selectedKategori ?? 'Semua',
+                    items: ['Semua', ..._kategoriList].map((kategori) {
+                      return DropdownMenuItem(
+                        value: kategori,
+                        child: Text(kategori),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      setState(() {
+                        _selectedKategori = value;
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Search Bar
           Container(
             padding: const EdgeInsets.all(16),
@@ -267,6 +355,9 @@ class _SearchPageState extends State<SearchPage> {
                               reviews: field['reviews'].toString(),
                               imageAsset: field['image'],
                               status: field['status'],
+                              jenisRetribusi: field['jenis_retribusi'],
+                              kategori: field['kategori'],
+                              tipe: field['type'],
                             ),
                           );
                         },
@@ -286,6 +377,9 @@ class _FieldCard extends StatelessWidget {
   final String reviews;
   final String imageAsset;
   final String? status;
+  final String? jenisRetribusi;
+  final String? kategori;
+  final String? tipe;
 
   const _FieldCard({
     required this.title,
@@ -295,7 +389,23 @@ class _FieldCard extends StatelessWidget {
     required this.reviews,
     required this.imageAsset,
     this.status,
+    this.jenisRetribusi,
+    this.kategori,
+    this.tipe,
   });
+
+  Widget _buildInfoChip(String text) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+          color: Colors.grey[200], borderRadius: BorderRadius.circular(4)),
+      child: Text(text,
+          style: TextStyle(fontSize: 10, color: Colors.grey[700]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -462,6 +572,12 @@ class _FieldCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (jenisRetribusi != null && jenisRetribusi!.isNotEmpty)
+                      _buildInfoChip('Retribusi: $jenisRetribusi'),
+                    if (kategori != null && kategori!.isNotEmpty)
+                      _buildInfoChip('Kategori: $kategori'),
+                    if (tipe != null && tipe!.isNotEmpty)
+                      _buildInfoChip('Tipe: $tipe'),
                   ],
                 ),
               ),
