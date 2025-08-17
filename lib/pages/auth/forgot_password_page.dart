@@ -30,7 +30,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       await Supabase.instance.client.auth.resetPasswordForEmail(
         _emailController.text.trim(),
         redirectTo:
-            'http://<IP_ADDRESS>/update_password', // Ganti <IP_ADDRESS> dengan IP address host Anda
+            'http://192.168.1.10/update_password', // Ganti dengan IP address host Anda
       );
 
       if (mounted) {
