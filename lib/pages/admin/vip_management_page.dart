@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../services/supabase_booking_service.dart';
+import '../../services/notification_service.dart';
+import '../../services/voucher_service.dart';
 
 class VipManagementPage extends StatefulWidget {
   const VipManagementPage({super.key});
@@ -11,215 +12,141 @@ class VipManagementPage extends StatefulWidget {
 
 class _VipManagementPageState extends State<VipManagementPage> {
   final SupabaseBookingService _bookingService = SupabaseBookingService();
-  final _supabase = Supabase.instance.client;
+  final NotificationService _notificationService = NotificationService();
+  final VoucherService _voucherService = VoucherService();
 
-  List<Map<String, dynamic>> _activeBookings = [];
+  List<Map<String, dynamic>> _bookings = [];
   bool _isLoading = true;
-  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
-    _loadActiveBookings();
+    _fetchAllBookings();
   }
 
-  Future<void> _loadActiveBookings() async {
-    setState(() => _isLoading = true);
+  Future<void> _fetchAllBookings() async {
+    setState(() {
+      _isLoading = true;
+    });
     try {
-      // Load bookings tanpa join karena foreign key tidak ada
-      final bookings = await _supabase
-          .from('bookings')
-          .select('*')
-          .order('created_at', ascending: false);
-
-      // Ambil data fields dan profiles secara terpisah untuk setiap booking
-      final List<Map<String, dynamic>> bookingsWithDetails = [];
-
-      for (final booking in bookings) {
-        // Ambil data field
-        Map<String, dynamic> fieldData = {'name': 'Lapangan Tidak Diketahui'};
-        try {
-          final fieldResponse = await _supabase
-              .from('fields')
-              .select('id, name, type, price')
-              .eq('id', booking['field_id'])
-              .single();
-          fieldData = Map<String, dynamic>.from(fieldResponse);
-        } catch (_) {}
-
-        // Ambil data profile user
-        Map<String, dynamic> profileData = {
-          'name': 'User Tidak Diketahui',
-          'email': 'Email Tidak Diketahui'
-        };
-        try {
-          final profileResponse = await _supabase
-              .from('profiles')
-              .select('id, name, email')
-              .eq('id', booking['user_id'])
-              .single();
-          profileData = Map<String, dynamic>.from(profileResponse);
-        } catch (_) {}
-
-        bookingsWithDetails.add({
-          ...Map<String, dynamic>.from(booking),
-          'fields': fieldData,
-          'profiles': profileData,
-        });
-      }
-
+      final allBookings = await _bookingService.getAllBookings();
       setState(() {
-        _activeBookings = bookingsWithDetails;
+        _bookings = allBookings;
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error loading bookings: $e')),
-      );
+      setState(() {
+        _isLoading = false;
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error fetching bookings: $e')),
+        );
+      }
     }
   }
 
-  Future<void> _overrideBooking(Map<String, dynamic> booking) async {
-    final result = await showDialog<bool>(
+  void _showOverrideConfirmationDialog(Map<String, dynamic> booking) {
+    showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Override Booking'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-                'Booking: ${booking['fields']?['name'] ?? 'Lapangan Tidak Diketahui'}'),
-            Text(
-                'User: ${booking['profiles']?['name'] ?? 'User Tidak Diketahui'}'),
-            Text('Tanggal: ${booking['booking_date'] ?? '-'}'),
-            Text('Waktu: ${booking['time_slot'] ?? '-'}'),
-            const SizedBox(height: 16),
-            const Text(
-              'Apakah Anda yakin ingin override booking ini untuk pimpinan?',
-              style: TextStyle(fontWeight: FontWeight.bold),
+      builder: (BuildContext context) {
+        return AlertDialog(
+          title: const Text('Konfirmasi Override Booking'),
+          content: Text(
+              'Anda yakin ingin membatalkan booking atas nama ${booking['userName']} untuk memberi jalan kepada Pimpinan?\n\nPengguna akan menerima notifikasi darurat dan voucher kompensasi.'),
+          actions: [
+            TextButton(
+              child: const Text('Batal'),
+              onPressed: () => Navigator.of(context).pop(),
             ),
-            const SizedBox(height: 8),
-            const Text(
-              'User akan diberikan notifikasi pembatalan dan kompensasi.',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('Ya, Lakukan Override'),
+              onPressed: () {
+                Navigator.of(context).pop(); // Close the confirmation dialog
+                _executeOverride(booking);
+              },
             ),
           ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
+        );
+      },
+    );
+  }
+
+  Future<void> _executeOverride(Map<String, dynamic> booking) async {
+    // Show a loading indicator to the admin
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return const Dialog(
+          child: Padding(
+            padding: EdgeInsets.all(20.0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(width: 20),
+                Text("Processing Override..."),
+              ],
             ),
-            child: const Text('Override'),
           ),
-        ],
-      ),
+        );
+      },
     );
 
-    if (result == true) {
-      await _performOverride(booking);
-    }
-  }
-
-  Future<void> _performOverride(Map<String, dynamic> booking) async {
     try {
-      // Prepare cancelled_reason string
-      String cancelledReason = 'Override pimpinan';
-      print('Cancelled reason length: ${cancelledReason.length}');
-      if (cancelledReason.length > 20) {
-        cancelledReason = cancelledReason.substring(0, 20);
+      final bookingId = booking['id'];
+      final userId = booking['user_id'];
+
+      // 1. Update booking status to 'Overridden'
+      final bool statusUpdated = await _bookingService.updateBookingStatus(
+          bookingId.toString(), 'Overridden');
+      if (!statusUpdated) {
+        throw Exception('Gagal memperbarui status booking.');
       }
-      print('Cancelled reason to send: $cancelledReason');
 
-      // Update booking status
-      await _supabase.from('bookings').update({
-        'status': 'cancelled_by_override',
-        'cancelled_reason': cancelledReason,
-        'cancelled_at': DateTime.now().toIso8601String(),
-      }).eq('id', booking['id']);
+      // 2. Create a compensation voucher
+      final voucher = await _voucherService.createCompensationVoucher(
+          userId: userId, bookingId: bookingId.toString());
+      if (voucher == null) {
+        throw Exception('Gagal membuat voucher kompensasi.');
+      }
 
-      // Send notification to user
-      await _supabase.from('notifications').insert({
-        'user_id': booking['profiles']?['id'],
-        'title': 'Booking Dibatalkan',
-        'message':
-            'Booking Anda untuk ${booking['fields']?['name']} pada ${booking['booking_date']} ${booking['time_slot']} dibatalkan karena digunakan oleh pimpinan. Silakan pilih waktu lain atau hubungi admin untuk kompensasi.',
-        'type': 'booking_cancelled',
-        'created_at': DateTime.now().toIso8601String(),
-        'is_read': false,
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Booking berhasil di-override'),
-          backgroundColor: Colors.green,
-        ),
+      // 3. Send the emergency notification
+      await _notificationService.sendVipOverrideNotification(
+        userId: userId,
+        userName: booking['userName'],
+        fieldName: booking['fieldName'],
+        bookingDate: booking['formatted_date'],
+        bookingTime: booking['formatted_time'],
       );
 
-      _loadActiveBookings();
+      // If all successful, close loading dialog and show success message
+      if (mounted) {
+        Navigator.of(context).pop(); // Close loading dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Booking berhasil di-override. Notifikasi dan voucher telah dikirim.'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+
+      // Refresh the list
+      _fetchAllBookings();
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error override booking: $e')),
-      );
-    }
-  }
-
-  List<Map<String, dynamic>> get _filteredBookings {
-    if (_searchQuery.isEmpty) return _activeBookings;
-
-    return _activeBookings.where((booking) {
-      final fieldName = booking['fields']?['name']?.toString().toLowerCase() ??
-          booking['fields']?['name']?.toString().toLowerCase() ??
-          '';
-      final userName = booking['profiles']?['name']?.toString().toLowerCase() ??
-          booking['profiles']?['name']?.toString().toLowerCase() ??
-          '';
-      final date = booking['booking_date']?.toString().toLowerCase() ?? '';
-
-      return fieldName.contains(_searchQuery.toLowerCase()) ||
-          userName.contains(_searchQuery.toLowerCase()) ||
-          date.contains(_searchQuery.toLowerCase());
-    }).toList();
-  }
-
-  // Fungsi untuk mendapatkan warna berdasarkan status
-  Color _getStatusColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'pending':
-        return Colors.orange.shade100;
-      case 'confirmed':
-        return Colors.green.shade100;
-      case 'completed':
-        return Colors.blue.shade100;
-      case 'cancelled':
-      case 'cancelled_by_override':
-        return Colors.red.shade100;
-      default:
-        return Colors.grey.shade100;
-    }
-  }
-
-  Color _getStatusTextColor(String status) {
-    switch (status.toLowerCase()) {
-      case 'pending':
-        return Colors.orange.shade800;
-      case 'confirmed':
-        return Colors.green.shade800;
-      case 'completed':
-        return Colors.blue.shade800;
-      case 'cancelled':
-      case 'cancelled_by_override':
-        return Colors.red.shade800;
-      default:
-        return Colors.grey.shade800;
+      // Close loading dialog and show error message
+      if (mounted) {
+        Navigator.of(context).pop(); // Close loading dialog
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal melakukan override: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
     }
   }
 
@@ -227,194 +154,56 @@ class _VipManagementPageState extends State<VipManagementPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('VIP Management'),
-        backgroundColor: const Color.fromARGB(255, 0, 61, 41),
-        foregroundColor: Colors.white,
+        title: const Text('VIP Management - Override Booking'),
+        backgroundColor: const Color.fromARGB(255, 0, 107, 75),
       ),
-      body: Column(
-        children: [
-          // Search Bar
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: 'Cari booking...',
-                prefixIcon: const Icon(Icons.search),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              onChanged: (value) {
-                setState(() => _searchQuery = value);
-              },
-            ),
-          ),
-
-          // Header Info
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.orange.shade200),
-            ),
-            child: Row(
-              children: [
-                const Icon(Icons.warning_amber, color: Colors.orange),
-                const SizedBox(width: 8),
-                Expanded(
+      body: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _bookings.isEmpty
+              ? const Center(
                   child: Text(
-                    'Gunakan fitur ini untuk override booking yang sudah dipesan user untuk keperluan pimpinan/atasan.',
-                    style:
-                        TextStyle(color: Colors.orange.shade800, fontSize: 14),
+                    'Tidak ada booking saat ini.',
+                    style: TextStyle(
+                        fontSize: 18,
+                        color: Color.fromARGB(255, 255, 255, 255)),
                   ),
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // Booking List
-          Expanded(
-            child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
-                : _filteredBookings.isEmpty
-                    ? Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.calendar_today,
-                                size: 48, color: Colors.grey),
-                            const SizedBox(height: 16),
-                            Text(
-                              _searchQuery.isEmpty
-                                  ? 'Tidak ada booking aktif'
-                                  : 'Tidak ada booking yang sesuai',
-                              style: const TextStyle(color: Colors.grey),
-                            ),
-                          ],
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _filteredBookings.length,
-                        itemBuilder: (context, index) {
-                          final booking = _filteredBookings[index];
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            elevation: 2,
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              booking['fields']?['name'] ??
-                                                  'Lapangan Tidak Diketahui',
-                                              style: const TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              'User: ${booking['profiles']?['name'] ?? 'User Tidak Diketahui'}',
-                                              style: const TextStyle(
-                                                  color: Colors.grey),
-                                            ),
-                                            Text(
-                                              'Email: ${booking['profiles']?['email'] ?? 'Email Tidak Diketahui'}',
-                                              style: const TextStyle(
-                                                  color: Colors.grey),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 6,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: _getStatusColor(
-                                              booking['status'] ?? 'confirmed'),
-                                          borderRadius:
-                                              BorderRadius.circular(20),
-                                        ),
-                                        child: Text(
-                                          (booking['status'] ?? 'confirmed')
-                                              .toString()
-                                              .toUpperCase(),
-                                          style: TextStyle(
-                                            color: _getStatusTextColor(
-                                                booking['status'] ??
-                                                    'confirmed'),
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 12),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              'Tanggal: ${booking['booking_date'] ?? '-'}',
-                                              style:
-                                                  const TextStyle(fontSize: 14),
-                                            ),
-                                            Text(
-                                              'Waktu: ${booking['time_slot'] ?? '-'}',
-                                              style:
-                                                  const TextStyle(fontSize: 14),
-                                            ),
-                                            Text(
-                                              'Harga: ${_bookingService.formatCurrency(booking['total_price'] ?? 0)}',
-                                              style: const TextStyle(
-                                                fontSize: 16,
-                                                fontWeight: FontWeight.bold,
-                                                color: Colors.green,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      ElevatedButton.icon(
-                                        onPressed: () =>
-                                            _overrideBooking(booking),
-                                        icon: const Icon(Icons.star, size: 16),
-                                        label: const Text('Override'),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.red,
-                                          foregroundColor: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.vertical,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('User Name')),
+                        DataColumn(label: Text('Field Name')),
+                        DataColumn(label: Text('Booking Date')),
+                        DataColumn(label: Text('Time')),
+                        DataColumn(label: Text('Actions')),
+                      ],
+                      rows: _bookings.map((booking) {
+                        return DataRow(
+                          cells: [
+                            DataCell(Text(booking['userName'] ?? 'N/A')),
+                            DataCell(Text(booking['fieldName'] ?? 'N/A')),
+                            DataCell(Text(booking['formatted_date'] ?? 'N/A')),
+                            DataCell(Text(booking['formatted_time'] ?? 'N/A')),
+                            DataCell(
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.warning, size: 16),
+                                label: const Text('Override'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.orange[800],
+                                ),
+                                onPressed: () =>
+                                    _showOverrideConfirmationDialog(booking),
                               ),
                             ),
-                          );
-                        },
-                      ),
-          ),
-        ],
-      ),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
     );
   }
 }

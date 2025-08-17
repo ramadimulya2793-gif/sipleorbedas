@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:provider/provider.dart';
 import '../services/supabase_auth_service.dart';
 import '../services/supabase_user_service.dart';
+import 'home_page_refresh.dart';
+import '../providers/user_profile_provider.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -35,6 +40,14 @@ class _ProfilePageState extends State<ProfilePage> {
   void initState() {
     super.initState();
     _loadUserProfile();
+
+    // Tambahkan listener untuk refresh profile saat halaman kembali aktif
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ModalRoute.of(context)?.addScopedWillPopCallback(() async {
+        await _loadUserProfile();
+        return true;
+      });
+    });
   }
 
   @override
@@ -150,14 +163,29 @@ class _ProfilePageState extends State<ProfilePage> {
       final user = Supabase.instance.client.auth.currentUser;
       if (user == null) return;
 
-      final file = File(imagePath);
-      final fileName =
+      // For Flutter Web, use XFile bytes instead of File
+      Uint8List? fileBytes;
+      String fileName =
           'profile_${user.id}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+
+      if (kIsWeb) {
+        // Use the provided imagePath directly for web
+        final XFile xfile = XFile(imagePath);
+        fileBytes = await xfile.readAsBytes();
+      } else {
+        // For mobile platforms, use File
+        final file = File(imagePath);
+        fileBytes = await file.readAsBytes();
+      }
+
+      if (fileBytes == null) {
+        throw Exception('File bytes are null');
+      }
 
       // Upload to Supabase Storage
       final response = await Supabase.instance.client.storage
           .from('avatars')
-          .upload(fileName, file);
+          .uploadBinary(fileName, fileBytes);
 
       // Get public URL
       final imageUrl = Supabase.instance.client.storage
@@ -169,16 +197,27 @@ class _ProfilePageState extends State<ProfilePage> {
         'avatar_url': imageUrl,
       });
 
+      // Force reload profile data immediately
+      await _loadUserProfile();
+
+      // Also update the provider for global state
+      if (mounted) {
+        final provider =
+            Provider.of<UserProfileProvider>(context, listen: false);
+        provider.setAvatarUrl(imageUrl);
+      }
+
       setState(() {
-        _currentPhotoUrl = imageUrl;
+        // Tambahkan timestamp query parameter untuk memaksa reload gambar terbaru
+        _currentPhotoUrl =
+            imageUrl + '?t=' + DateTime.now().millisecondsSinceEpoch.toString();
         _selectedImagePath = null;
       });
 
-      // Refresh foto profile di home page dengan navigasi
+      // Refresh foto profile di home page dengan event
       try {
-        // Navigate back to home to refresh the page
-        Navigator.pushReplacementNamed(context, '/home');
-        print('✅ Home page refreshed to show new profile photo');
+        await HomePageRefreshHelper.refreshUserProfile(context);
+        print('✅ Memanggil refresh user profile di home page');
       } catch (e) {
         print('⚠️ Error refreshing home page: $e');
       }
@@ -218,31 +257,87 @@ class _ProfilePageState extends State<ProfilePage> {
         return;
       }
 
-      print('📝 Starting profile save for user: ${user.id}');
-      print('📊 Current user email: ${user.email}');
-
-      // Validate input data
+      // Validasi input dengan ketat
       final name = _nameController.text.trim();
       final email = _emailController.text.trim();
       final phone = _phoneController.text.trim();
       final address = _addressController.text.trim();
 
-      print('📋 Input validation:');
-      print('  - Name: "$name" (length: ${name.length})');
-      print('  - Email: "$email" (length: ${email.length})');
-      print('  - Phone: "$phone" (length: ${phone.length})');
-      print('  - Address: "$address" (length: ${address.length})');
-
+      // Validasi nama
       if (name.isEmpty) {
-        print('❌ Error: Name is empty');
-        if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nama tidak boleh kosong'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      if (name.length < 2) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nama minimal 2 karakter'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      // Validasi email
+      if (email.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Email tidak boleh kosong'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
+      if (!emailRegex.hasMatch(email)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Format email tidak valid'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
+
+      // Validasi nomor telepon
+      if (phone.isNotEmpty) {
+        final phoneRegex = RegExp(r'^[0-9+\-\s()]+$');
+        if (!phoneRegex.hasMatch(phone)) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Nama tidak boleh kosong'),
+              content: Text('Format nomor telepon tidak valid'),
               backgroundColor: Colors.red,
             ),
           );
+          return;
         }
+
+        if (phone.length < 10) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Nomor telepon minimal 10 digit'),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
+        }
+      }
+
+      // Validasi alamat
+      if (address.length > 500) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Alamat terlalu panjang (max 500 karakter)'),
+            backgroundColor: Colors.red,
+          ),
+        );
         return;
       }
 
@@ -254,42 +349,28 @@ class _ProfilePageState extends State<ProfilePage> {
         'updated_at': DateTime.now().toIso8601String(),
       };
 
-      print('📋 Data to update: $updatedData');
+      // Tampilkan loading
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => const Center(
+          child: CircularProgressIndicator(),
+        ),
+      );
 
-      print('🔄 Calling _userService.updateUserProfile...');
       final success =
           await _userService.updateUserProfile(user.id, updatedData);
 
-      print('📊 Update result: $success');
+      // Tutup loading
+      if (mounted) Navigator.pop(context);
 
       if (success) {
-        print('✅ Profile update successful');
-
-        // Update local state
         setState(() {
           _isEditing = false;
           _userProfile = {..._userProfile, ...updatedData};
         });
 
-        print('🔄 Reloading profile data...');
-        // Reload profile data to ensure consistency
         await _loadUserProfile();
-
-        print('🔄 Updating controllers with new data...');
-        // Update controllers with new data
-        setState(() {
-          _nameController.text = _userProfile['name'] ?? '';
-          _emailController.text = _userProfile['email'] ?? '';
-          _phoneController.text = _userProfile['phone'] ?? '';
-          _addressController.text = _userProfile['address'] ?? '';
-        });
-
-        print('✅ Controllers updated successfully');
-        print('📝 Final controller values:');
-        print('  - Name: ${_nameController.text}');
-        print('  - Email: ${_emailController.text}');
-        print('  - Phone: ${_phoneController.text}');
-        print('  - Address: ${_addressController.text}');
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -300,7 +381,6 @@ class _ProfilePageState extends State<ProfilePage> {
           );
         }
       } else {
-        print('❌ Profile update failed');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -311,13 +391,10 @@ class _ProfilePageState extends State<ProfilePage> {
         }
       }
     } catch (e) {
-      print('❌ Error saving profile: $e');
-      print('🔍 Error type: ${e.runtimeType}');
-      print('🔍 Error details: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Gagal menyimpan profile: $e'),
+            content: Text('Gagal menyimpan profile: ${e.toString()}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -508,19 +585,23 @@ class _ProfilePageState extends State<ProfilePage> {
                                                 child:
                                                     CircularProgressIndicator(),
                                               )
-                                            : _currentPhotoUrl != null
+                                            : _currentPhotoUrl != null &&
+                                                    _currentPhotoUrl!.isNotEmpty
                                                 ? Image.network(
                                                     _currentPhotoUrl!,
                                                     fit: BoxFit.cover,
+                                                    key: ValueKey(
+                                                        _currentPhotoUrl),
                                                     errorBuilder: (context,
                                                             error,
                                                             stackTrace) =>
                                                         _buildDefaultAvatar(),
                                                   )
-                                                : _selectedImagePath != null
-                                                    ? Image.file(
-                                                        File(
-                                                            _selectedImagePath!),
+                                                : _selectedImagePath != null &&
+                                                        _selectedImagePath!
+                                                            .isNotEmpty
+                                                    ? Image.network(
+                                                        _selectedImagePath!,
                                                         fit: BoxFit.cover,
                                                       )
                                                     : _buildDefaultAvatar(),
@@ -737,6 +818,18 @@ class _ProfilePageState extends State<ProfilePage> {
         Icons.person,
         size: 60,
         color: Colors.grey,
+      ),
+    );
+  }
+
+  // Tambahkan loading shimmer
+  Widget _buildShimmerLoading() {
+    return Container(
+      width: 120,
+      height: 120,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.grey[300],
       ),
     );
   }

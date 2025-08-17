@@ -13,7 +13,8 @@ class BookingService {
   // Get all bookings
   Future<List<Map<String, dynamic>>> getAllBookings() async {
     try {
-      final response = await _supabase.from(_tableName).select('*');
+      final response = await _supabase.from(_tableName).select(
+          '*, users:user_id(id, name, email), fields:field_id(id, name)');
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
       print('Error getting all bookings: $e');
@@ -26,7 +27,8 @@ class BookingService {
     try {
       final response = await _supabase
           .from(_tableName)
-          .select('*')
+          .select(
+              '*, users:user_id(id, name, email), fields:field_id(id, name)')
           .eq('status', status);
       return List<Map<String, dynamic>>.from(response);
     } catch (e) {
@@ -78,7 +80,8 @@ class BookingService {
       }
 
       final newBooking = {
-        'field_name': fieldName.isNotEmpty ? fieldName : 'Lapangan Tidak Diketahui',
+        'field_name':
+            fieldName.isNotEmpty ? fieldName : 'Lapangan Tidak Diketahui',
         'user_name': userName.isNotEmpty ? userName : 'User Tidak Diketahui',
         'user_email': userEmail.isNotEmpty ? userEmail : 'email@example.com',
         'date': date.isNotEmpty ? date : 'Tanggal Tidak Diketahui',
@@ -88,7 +91,8 @@ class BookingService {
         'created_at': DateTime.now().toIso8601String(),
       };
 
-      final response = await _supabase.from(_tableName).insert(newBooking).select();
+      final response =
+          await _supabase.from(_tableName).insert(newBooking).select();
 
       return {
         'success': true,
@@ -96,7 +100,8 @@ class BookingService {
         'booking': response[0], // Return the inserted booking data
       };
     } on PostgrestException catch (e) {
-      if (e.code == '23505') { // Unique violation error code
+      if (e.code == '23505') {
+        // Unique violation error code
         return {
           'success': false,
           'message': 'Slot sudah dipesan. Silakan pilih waktu lain.',
@@ -178,10 +183,8 @@ class BookingService {
   // Get total revenue from all bookings (including pending)
   Future<double> getTotalRevenue() async {
     try {
-      final response = await _supabase
-          .from(_tableName)
-          .select('price');
-      
+      final response = await _supabase.from(_tableName).select('price');
+
       double totalRevenue = 0.0;
       for (final booking in response) {
         totalRevenue += (booking['price'] as num).toDouble();
@@ -196,7 +199,8 @@ class BookingService {
   // Reset total revenue (not directly applicable with Supabase, data is persistent)
   // This method might need to be re-evaluated or removed depending on your needs.
   Future<void> resetTotalRevenue() async {
-    print('Resetting total revenue is not directly applicable with Supabase persistence.');
+    print(
+        'Resetting total revenue is not directly applicable with Supabase persistence.');
   }
 
   // Get booking statistics
@@ -242,7 +246,10 @@ class BookingService {
   // Clear all data (for testing) - This will delete all bookings from Supabase!
   Future<void> clearAllData() async {
     try {
-      await _supabase.from(_tableName).delete().neq('id', '0'); // Delete all rows
+      await _supabase
+          .from(_tableName)
+          .delete()
+          .neq('id', '0'); // Delete all rows
       print('All booking data cleared from Supabase.');
     } catch (e) {
       print('Error clearing all data: $e');
@@ -251,7 +258,7 @@ class BookingService {
 
   // Reset revenue only (not directly applicable with Supabase, data is persistent)
   Future<void> resetRevenue() async {
-    print('Resetting revenue is not directly applicable with Supabase persistence.');
+    print(
+        'Resetting revenue is not directly applicable with Supabase persistence.');
   }
 }
-

@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/supabase_booking_service.dart';
 import '../services/supabase_auth_service.dart';
 import 'home_page.dart';
+import 'compensation_voucher_page.dart';
 
 class BookingHistoryPage extends StatefulWidget {
   const BookingHistoryPage({super.key});
@@ -41,34 +42,20 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
         return;
       }
 
-      print('🔍 Loading bookings for user: ${currentUser.email}');
-
-      // Fetch user's bookings from Supabase (semua status)
       final bookings = await _bookingService.getUserBookings(currentUser.id);
 
-      print('🔍 Found ${bookings.length} bookings for user');
-
-      // Debug: print setiap booking
-      for (int i = 0; i < bookings.length; i++) {
-        final booking = bookings[i];
-        print('📊 Booking $i:');
-        print('  - ID: ${booking['id']}');
-        print('  - Field Name: ${booking['field_name']}');
-        print('  - Field Type: ${booking['field_type']}');
-        print('  - Field Price: ${booking['field_price']}');
-        print('  - Total Price: ${booking['total_price']}');
-        print('  - Status: ${booking['status']}');
-        print('  - Date: ${booking['booking_date']}');
-        print('  - Time: ${booking['time_slot']}');
-        print('  - Payment Method: ${booking['payment_method']}');
-      }
+      // DEBUG: Print the raw booking data received from the service
+      print('**************************************************');
+      print('********** RAW BOOKINGS DATA START **********');
+      print(bookings);
+      print('**********  RAW BOOKINGS DATA END  **********');
+      print('**************************************************');
 
       setState(() {
         _userBookings = bookings;
         _isLoading = false;
       });
     } catch (e) {
-      print('❌ Error loading user bookings: $e');
       setState(() {
         _errorMessage = 'Gagal memuat data pemesanan: $e';
         _isLoading = false;
@@ -86,6 +73,8 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
         return 'Selesai';
       case 'cancelled':
         return 'Dibatalkan';
+      case 'overridden':
+        return 'Booking Di Override';
       default:
         return 'Tidak Diketahui ($status)';
     }
@@ -101,320 +90,40 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
         return Colors.green;
       case 'cancelled':
         return Colors.red;
+      case 'overridden':
+        return Colors.purple;
       default:
         return Colors.grey;
     }
   }
 
-  // Fungsi untuk menampilkan dialog review
-  void _showReviewDialog(Map<String, dynamic> booking) {
-    double rating = 0;
-    String review = '';
-    bool isSubmitting = false;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (BuildContext context) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.star, color: Colors.amber),
-                  SizedBox(width: 8),
-                  Text('Review Lapangan'),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Bagaimana pengalaman Anda menggunakan ${booking['field_name'] ?? 'lapangan'}?',
-                      style: const TextStyle(fontSize: 16),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Rating stars
-                    const Text(
-                      'Rating:',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(5, (index) {
-                        return GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              rating = index + 1;
-                            });
-                          },
-                          child: Icon(
-                            index < rating ? Icons.star : Icons.star_border,
-                            color: Colors.amber,
-                            size: 32,
-                          ),
-                        );
-                      }),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Review text
-                    const Text(
-                      'Ulasan:',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      maxLines: 4,
-                      decoration: InputDecoration(
-                        hintText: 'Bagikan pengalaman Anda...',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      onChanged: (value) {
-                        review = value;
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: isSubmitting
-                      ? null
-                      : () {
-                          Navigator.of(context).pop();
-                        },
-                  child: const Text('Batal'),
-                ),
-                ElevatedButton(
-                  onPressed: isSubmitting || rating == 0
-                      ? null
-                      : () async {
-                          setState(() {
-                            isSubmitting = true;
-                          });
-
-                          try {
-                            await _submitReview(booking, rating, review);
-                            Navigator.of(context).pop();
-
-                            // Refresh booking list
-                            _loadUserBookings();
-
-                            // Refresh badge count di home page
-                            await HomePage.refreshBookingCount();
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Review berhasil dikirim!'),
-                                backgroundColor: Colors.green,
-                              ),
-                            );
-                          } catch (e) {
-                            setState(() {
-                              isSubmitting = false;
-                            });
-
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text('Gagal mengirim review: $e'),
-                                backgroundColor: Colors.red,
-                              ),
-                            );
-                          }
-                        },
-                  child: isSubmitting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Kirim Review'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  // Fungsi untuk submit review ke database
-  Future<void> _submitReview(
-      Map<String, dynamic> booking, double rating, String review) async {
-    try {
-      final currentUser = Supabase.instance.client.auth.currentUser;
-      if (currentUser == null) {
-        throw Exception('User tidak login');
-      }
-
-      // Convert rating to integer to match database schema
-      final intRating = rating.toInt();
-
-      final reviewData = {
-        'user_id': currentUser.id,
-        'field_id': booking['field_id'],
-        'booking_id': booking['id'],
-        'rating': intRating, // Convert to integer
-        'review': review,
-        'created_at': DateTime.now().toIso8601String(),
-      };
-
-      print('📝 Submitting review: $reviewData');
-      print('📊 Rating as double: $rating, Rating as int: $intRating');
-
-      final response =
-          await Supabase.instance.client.from('reviews').insert(reviewData);
-
-      print('✅ Review submitted successfully: $response');
-    } catch (e) {
-      print('❌ Error submitting review: $e');
-      rethrow;
-    }
-  }
-
-  // Fungsi untuk mengecek apakah user sudah memberikan review untuk booking ini
-  Future<bool> _hasUserReviewed(String bookingId, String fieldId) async {
-    try {
-      final currentUser = Supabase.instance.client.auth.currentUser;
-      if (currentUser == null) return false;
-
-      // Check if user has reviewed this specific booking
-      final response = await Supabase.instance.client
-          .from('reviews')
-          .select('id')
-          .eq('booking_id', bookingId)
-          .eq('user_id', currentUser.id);
-
-      return (response as List).isNotEmpty;
-    } catch (e) {
-      print('❌ Error checking review status: $e');
-      return false;
-    }
-  }
-
-  // Function to get payment method logo
   Widget _getPaymentMethodLogo(String? paymentMethod) {
     if (paymentMethod == null) {
-      print('🔍 Payment method is null, showing default icon');
       return const Icon(Icons.payment, color: Colors.grey);
     }
 
-    print('🔍 Loading logo for payment method: $paymentMethod');
-
     switch (paymentMethod.toLowerCase()) {
       case 'bca':
-        print('🏦 Loading BCA logo...');
-        return Image.asset(
-          'assets/logo/bca.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading BCA logo: $error');
-            return const Icon(Icons.account_balance, color: Colors.blue);
-          },
-        );
+        return Image.asset('assets/logo/bca.png', width: 24, height: 24);
       case 'mandiri':
-        print('🏦 Loading Mandiri logo...');
-        return Image.asset(
-          'assets/logo/mandiri.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading Mandiri logo: $error');
-            return const Icon(Icons.account_balance, color: Colors.orange);
-          },
-        );
+        return Image.asset('assets/logo/mandiri.png', width: 24, height: 24);
       case 'bni':
-        print('🏦 Loading BNI logo...');
-        return Image.asset(
-          'assets/logo/bni.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading BNI logo: $error');
-            return const Icon(Icons.account_balance, color: Colors.yellow);
-          },
-        );
+        return Image.asset('assets/logo/bni.png', width: 24, height: 24);
       case 'qris':
-        print('📱 Loading QRIS logo...');
-        return Image.asset(
-          'assets/logo/qris.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading QRIS logo: $error');
-            return const Icon(Icons.qr_code, color: Colors.green);
-          },
-        );
+        return Image.asset('assets/logo/qris.png', width: 24, height: 24);
       case 'dana':
-        print('💰 Loading DANA logo...');
-        return Image.asset(
-          'assets/logo/dana.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading DANA logo: $error');
-            return const Icon(Icons.account_balance_wallet, color: Colors.blue);
-          },
-        );
+        return Image.asset('assets/logo/dana.png', width: 24, height: 24);
       case 'ovo':
-        print('💰 Loading OVO logo...');
-        return Image.asset(
-          'assets/logo/ovo.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading OVO logo: $error');
-            return const Icon(Icons.account_balance_wallet,
-                color: Colors.purple);
-          },
-        );
+        return Image.asset('assets/logo/ovo.png', width: 24, height: 24);
       case 'gopay':
-        print('💰 Loading GoPay logo...');
-        return Image.asset(
-          'assets/logo/gopay.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading GoPay logo: $error');
-            return const Icon(Icons.account_balance_wallet,
-                color: Colors.green);
-          },
-        );
+        return Image.asset('assets/logo/gopay.png', width: 24, height: 24);
       case 'linkaja':
-        print('💰 Loading LinkAja logo...');
-        return Image.asset(
-          'assets/logo/linkaja.png',
-          width: 24,
-          height: 24,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            print('❌ Error loading LinkAja logo: $error');
-            return const Icon(Icons.account_balance_wallet,
-                color: Colors.orange);
-          },
-        );
+        return Image.asset('assets/logo/linkaja.png', width: 24, height: 24);
       default:
-        print('❓ Unknown payment method: $paymentMethod, showing default icon');
         return const Icon(Icons.payment, color: Colors.grey);
     }
   }
 
-  // Function to get payment method display name
   String _getPaymentMethodDisplayName(String? paymentMethod) {
     if (paymentMethod == null) return 'Tidak Diketahui';
 
@@ -454,18 +163,258 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
       return 'Tidak Diketahui';
     }
 
-    // Handle format seperti '10.00', '11.00', dll.
     if (timeString.contains('.')) {
       return timeString.replaceAll('.', ':');
     }
 
-    // Handle format ISO time jika ada
     try {
       final time = DateTime.parse('2024-01-01T$timeString');
       return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
     } catch (e) {
       return timeString;
     }
+  }
+
+  void _showReviewDialog(Map<String, dynamic> booking) {
+    double rating = 0;
+    String review = '';
+    bool isSubmitting = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext context) {
+        return StatefulBuilder(
+          builder: (context, setState) {
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.star, color: Colors.amber),
+                  SizedBox(width: 8),
+                  Text('Review Lapangan'),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bagaimana pengalaman Anda menggunakan ${booking['field_name'] ?? 'lapangan'}?',
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Rating:',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(5, (index) {
+                        return GestureDetector(
+                          onTap: () {
+                            setState(() {
+                              rating = index + 1;
+                            });
+                          },
+                          child: Icon(
+                            index < rating ? Icons.star : Icons.star_border,
+                            color: Colors.amber,
+                            size: 32,
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Ulasan:',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        hintText: 'Bagikan pengalaman Anda...',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onChanged: (value) {
+                        review = value;
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () {
+                          Navigator.of(context).pop();
+                        },
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: isSubmitting || rating == 0
+                      ? null
+                      : () async {
+                          setState(() {
+                            isSubmitting = true;
+                          });
+                          try {
+                            await _submitReview(booking, rating, review);
+                            Navigator.of(context).pop();
+                            _loadUserBookings();
+                            HomePage.refreshBookingCount();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Review berhasil dikirim!'),
+                                backgroundColor: Colors.green,
+                              ),
+                            );
+                          } catch (e) {
+                            setState(() {
+                              isSubmitting = false;
+                            });
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Gagal mengirim review: $e'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        },
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Kirim Review'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<bool> _hasUserReviewed(String bookingId, String fieldId) async {
+    try {
+      final currentUser = Supabase.instance.client.auth.currentUser;
+      if (currentUser == null) return false;
+      final response = await Supabase.instance.client
+          .from('reviews')
+          .select('id')
+          .eq('booking_id', bookingId)
+          .eq('user_id', currentUser.id);
+      return (response as List).isNotEmpty;
+    } catch (e) {
+      print('❌ Error checking review status: $e');
+      return false;
+    }
+  }
+
+  Future<void> _submitReview(
+      Map<String, dynamic> booking, double rating, String review) async {
+    try {
+      final currentUser = Supabase.instance.client.auth.currentUser;
+      if (currentUser == null) {
+        throw Exception('User tidak login');
+      }
+
+      final intRating = rating.toInt();
+      final reviewData = {
+        'user_id': currentUser.id,
+        'field_id': booking['field_id'],
+        'booking_id': booking['id'],
+        'rating': intRating,
+        'review': review,
+        'created_at': DateTime.now().toIso8601String(),
+      };
+
+      await Supabase.instance.client.from('reviews').insert(reviewData);
+    } catch (e) {
+      print('❌ Error submitting review: $e');
+      rethrow;
+    }
+  }
+
+  Widget _buildDetailRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(
+          icon,
+          size: 16,
+          color: Colors.grey[600],
+        ),
+        const SizedBox(width: 8),
+        Text(
+          '$label: ',
+          style: TextStyle(
+            fontSize: 14,
+            color: Colors.grey[600],
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUploadedDocuments(Map<String, dynamic> booking) {
+    final documents = booking['booking_documents'] as List<dynamic>?;
+
+    if (documents == null || documents.isEmpty) {
+      return const SizedBox.shrink(); // Return empty space if no documents
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8.0),
+          child: Text(
+            'Dokumen Terunggah:',
+            style: TextStyle(
+              fontSize: 14,
+              color: Colors.grey[600],
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        ...documents.map((doc) {
+          final fileName = doc['document_name'] ?? 'Nama file tidak diketahui';
+          return Padding(
+            padding: const EdgeInsets.only(left: 8.0, bottom: 4.0),
+            child: Row(
+              children: [
+                Icon(Icons.description_outlined, size: 16, color: Colors.grey[700]),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    fileName,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ],
+    );
   }
 
   @override
@@ -475,7 +424,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
       body: SafeArea(
         child: Column(
           children: [
-            // Header
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -520,8 +468,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                 ],
               ),
             ),
-
-            // Content
             Expanded(
               child: _isLoading
                   ? const Center(
@@ -613,7 +559,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          // Header with status
                                           Row(
                                             children: [
                                               Expanded(
@@ -653,8 +598,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                             ],
                                           ),
                                           const SizedBox(height: 12),
-
-                                          // Booking details
                                           _buildDetailRow(
                                             Icons.calendar_today,
                                             'Tanggal',
@@ -702,10 +645,9 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                                 booking['field_price'] ??
                                                     booking['total_price']),
                                           ),
-
+                                          const SizedBox(height: 12),
+                                          _buildUploadedDocuments(booking),
                                           const SizedBox(height: 16),
-
-                                          // Action buttons
                                           if (booking['status'] ==
                                                   'confirmed' ||
                                               booking['status'] == 'pending')
@@ -719,58 +661,57 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                                         ? 'E-Tiket akan tersedia setelah booking dikonfirmasi'
                                                         : 'Lihat E-Tiket',
                                                     child: ElevatedButton.icon(
-                                                      onPressed: booking[
-                                                                  'status'] ==
-                                                              'confirmed'
-                                                          ? () {
-                                                              // Convert booking data to E-Tiket format
-                                                              final eTiketData =
-                                                                  {
-                                                                'field': {
-                                                                  'name': booking[
-                                                                          'field_name'] ??
-                                                                      'Lapangan Tidak Diketahui',
-                                                                  'venue':
-                                                                      'Sipelor Bedas',
-                                                                  'type': booking[
-                                                                          'field_type'] ??
-                                                                      'Unknown',
-                                                                  'price': booking[
-                                                                          'field_price'] ??
-                                                                      0.0,
-                                                                },
-                                                                'selectedDate':
-                                                                    booking[
-                                                                        'booking_date'],
-                                                                'selectedTime':
-                                                                    booking[
-                                                                        'time_slot'],
-                                                                'selectedPaymentMethod':
-                                                                    booking[
-                                                                        'payment_method'],
-                                                                'totalPrice': booking[
-                                                                        'field_price'] ??
-                                                                    booking[
-                                                                        'total_price'],
-                                                                'status': booking[
-                                                                    'status'],
-                                                                'bookingId':
-                                                                    booking[
-                                                                        'id'],
-                                                                'userId': booking[
-                                                                    'user_id'],
-                                                              };
-
-                                                              // Navigate to E-Tiket page
-                                                              Navigator
-                                                                  .pushNamed(
-                                                                context,
-                                                                '/e-tiket',
-                                                                arguments:
-                                                                    eTiketData,
-                                                              );
-                                                            }
-                                                          : null, // Disable button for pending status
+                                                      onPressed:
+                                                          booking['status'] ==
+                                                                  'confirmed'
+                                                              ? () {
+                                                                  final eTiketData =
+                                                                      {
+                                                                    'field': {
+                                                                      'name': booking[
+                                                                              'field_name'] ??
+                                                                          'Lapangan Tidak Diketahui',
+                                                                      'venue':
+                                                                          'Sipelor Bedas',
+                                                                      'type': booking[
+                                                                              'field_type'] ??
+                                                                          'Unknown',
+                                                                      'price':
+                                                                          booking['field_price'] ??
+                                                                              0.0,
+                                                                    },
+                                                                    'selectedDate':
+                                                                        booking[
+                                                                            'booking_date'],
+                                                                    'selectedTime':
+                                                                        booking[
+                                                                            'time_slot'],
+                                                                    'selectedPaymentMethod':
+                                                                        booking[
+                                                                            'payment_method'],
+                                                                    'totalPrice': booking[
+                                                                            'field_price'] ??
+                                                                        booking[
+                                                                            'total_price'],
+                                                                    'status':
+                                                                        booking[
+                                                                            'status'],
+                                                                    'bookingId':
+                                                                        booking[
+                                                                            'id'],
+                                                                    'userId':
+                                                                        booking[
+                                                                            'user_id'],
+                                                                  };
+                                                                  Navigator
+                                                                      .pushNamed(
+                                                                    context,
+                                                                    '/e-tiket',
+                                                                    arguments:
+                                                                        eTiketData,
+                                                                  );
+                                                                }
+                                                              : null,
                                                       icon: const Icon(
                                                           Icons.qr_code,
                                                           size: 18),
@@ -786,9 +727,8 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                                                     'confirmed'
                                                                 ? Colors.green
                                                                 : Colors.orange
-                                                                    .withValues(
-                                                                        alpha:
-                                                                            0.6),
+                                                                    .withOpacity(
+                                                                        0.6),
                                                         foregroundColor:
                                                             Colors.white,
                                                         padding:
@@ -805,8 +745,9 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                               'completed')
                                             FutureBuilder<bool>(
                                               future: _hasUserReviewed(
-                                                  booking['id'],
-                                                  booking['field_id']),
+                                                  booking['id'].toString(),
+                                                  booking['field_id']
+                                                      .toString()),
                                               builder: (context, snapshot) {
                                                 if (snapshot.connectionState ==
                                                     ConnectionState.waiting) {
@@ -843,13 +784,10 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                                     ],
                                                   );
                                                 }
-
                                                 final hasReviewed =
                                                     snapshot.data ?? false;
-
                                                 return hasReviewed
-                                                    ? const SizedBox
-                                                        .shrink() // Hide button if already reviewed
+                                                    ? const SizedBox.shrink()
                                                     : Row(
                                                         children: [
                                                           Expanded(
@@ -861,9 +799,8 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                                                     booking);
                                                               },
                                                               icon: const Icon(
-                                                                Icons.star,
-                                                                size: 18,
-                                                              ),
+                                                                  Icons.star,
+                                                                  size: 18),
                                                               label: const Text(
                                                                   'Berikan Review'),
                                                               style:
@@ -886,6 +823,48 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
                                                         ],
                                                       );
                                               },
+                                            )
+                                          else if (booking['status'] != null &&
+                                              booking['status']
+                                                      .toString()
+                                                      .toLowerCase() ==
+                                                  'overridden' &&
+                                              (booking[
+                                                      'has_compensation_voucher'] ??
+                                                  false))
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: ElevatedButton.icon(
+                                                    onPressed: () {
+                                                      Navigator.push(
+                                                        context,
+                                                        MaterialPageRoute(
+                                                          builder: (context) =>
+                                                              CompensationVoucherPage(
+                                                                  userId: booking[
+                                                                      'user_id']),
+                                                        ),
+                                                      );
+                                                    },
+                                                    icon: const Icon(
+                                                        Icons.card_giftcard,
+                                                        size: 18),
+                                                    label: const Text(
+                                                        'Voucher Kompensasi Pimpinan'),
+                                                    style: ElevatedButton
+                                                        .styleFrom(
+                                                      backgroundColor:
+                                                          Colors.purple,
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          vertical: 12),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ),
                                         ],
                                       ),
@@ -898,36 +877,6 @@ class _BookingHistoryPageState extends State<BookingHistoryPage> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildDetailRow(IconData icon, String label, String value) {
-    return Row(
-      children: [
-        Icon(
-          icon,
-          size: 16,
-          color: Colors.grey[600],
-        ),
-        const SizedBox(width: 8),
-        Text(
-          '$label: ',
-          style: TextStyle(
-            fontSize: 14,
-            color: Colors.grey[600],
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

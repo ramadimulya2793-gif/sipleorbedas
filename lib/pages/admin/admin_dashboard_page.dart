@@ -4,6 +4,9 @@ import 'kelola_lapangan_page.dart';
 import 'kelola_booking_page.dart';
 import 'kelola_user_page.dart';
 import 'laporan_page.dart';
+import 'send_message_page.dart';
+import 'vip_management_page.dart';
+import 'kelola_voucher_page.dart';
 import '../../services/target_service.dart';
 import '../../services/supabase_booking_service.dart';
 
@@ -77,6 +80,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
 
   void _onTargetServiceChanged() {
     if (mounted) {
+      print('🔍 Debug: _onTargetServiceChanged triggered. Rebuilding UI.');
       setState(() {});
     }
   }
@@ -592,37 +596,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                       child: Row(
                         children: [
                           Container(
-                            width: 40,
-                            height: 40,
+                            width: 240,
+                            height: 60,
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: const Color.fromARGB(255, 255, 255, 255),
                               borderRadius: BorderRadius.circular(8),
                             ),
-                            child: const Icon(
-                              Icons.sports_soccer,
-                              color: Color.fromARGB(255, 0, 0, 0),
+                            child: Image.asset(
+                              'assets/logo/Logo_Sipelor.png',
+                              width: 300, // Adjust width as needed
+                              height: 55, // Adjust height as needed
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          const Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'SIPELOR',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                'Sistem Informasi\nPenyewaan Lapangan',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
                           ),
                         ],
                       ),
@@ -638,18 +622,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                             isActive: true,
                             onTap: () {},
                           ),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(
-                                horizontal: 20, vertical: 10),
-                            child: Text(
-                              'MENU',
-                              style: TextStyle(
-                                color: Colors.white70,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
+
                           _buildMenuItem(
                             'Kelola Lapangan',
                             Icons.sports_soccer,
@@ -693,15 +666,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                             },
                           ),
                           _buildMenuItem(
-                            'Kelola Promosi',
+                            'Voucher Kompensasi',
                             Icons.local_offer,
                             onTap: () {
-                              // TODO: Navigate to KelolaPromosiPage
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content:
-                                      Text('Kelola Promosi - Coming Soon!'),
-                                  backgroundColor: Colors.orange,
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const KelolaVoucherPage(),
                                 ),
                               );
                             },
@@ -716,6 +687,18 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                             },
                           ),
                           _buildMenuItem(
+                            'VIP Management',
+                            Icons.star,
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) =>
+                                      const VipManagementPage(),
+                                ),
+                              );
+                            },
+                          ),
+                          _buildMenuItem(
                             'Laporan',
                             Icons.analytics,
                             onTap: () {
@@ -726,6 +709,18 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                               );
                             },
                           ),
+                          _buildMenuItem(
+                            'Pesan Umum',
+                            Icons.message,
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) => const SendMessagePage(),
+                                ),
+                              );
+                            },
+                          ),
+                          // Removed Pesan Khusus and Pesan Darurat menu items as per user request
                         ],
                       ),
                     ),
@@ -862,7 +857,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                                 boxShadow: [
                                   BoxShadow(
                                     color: const Color(0xFF0EA5E9)
-                                        .withOpacity(0.3),
+                                        .withAlpha((255 * 0.3).round()),
                                     spreadRadius: 2,
                                     blurRadius: 8,
                                     offset: const Offset(0, 4),
@@ -966,9 +961,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                                                     color: _targetService
                                                             .isUsingRealData
                                                         ? Colors.green
-                                                            .withOpacity(0.8)
+                                                            .withAlpha(
+                                                                (255 * 0.8)
+                                                                    .round())
                                                         : Colors.orange
-                                                            .withOpacity(0.8),
+                                                            .withAlpha(
+                                                                (255 * 0.8)
+                                                                    .round()),
                                                     borderRadius:
                                                         BorderRadius.circular(
                                                             4),
@@ -1232,7 +1231,8 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
         ),
-        tileColor: isActive ? Colors.white.withOpacity(0.2) : null,
+        tileColor:
+            isActive ? Colors.white.withAlpha((255 * 0.2).round()) : null,
       ),
     );
   }
@@ -1247,7 +1247,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         border: Border.all(color: Colors.grey.shade200),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
+            color: Colors.grey.withAlpha((255 * 0.1).round()),
             spreadRadius: 1,
             blurRadius: 4,
             offset: const Offset(0, 2),
@@ -1355,7 +1355,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         border: Border.all(color: Colors.grey.shade200),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.1),
+            color: Colors.grey.withAlpha((255 * 0.1).round()),
             spreadRadius: 1,
             blurRadius: 4,
             offset: const Offset(0, 2),
@@ -1472,19 +1472,24 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               child: const Text('Batal'),
             ),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
+                // Make it async
                 final target = double.tryParse(targetController.text);
                 if (target != null && target > 0) {
-                  _targetService
+                  await _targetService // Await the saveTarget call
                       .saveTarget(target * 1000000); // Convert to rupiah
-                  Navigator.of(context).pop();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                          'Target berhasil diubah menjadi ${_targetService.formatCurrency(_targetService.yearlyTarget)}'),
-                      backgroundColor: Colors.green,
-                    ),
-                  );
+                  Navigator.of(context).pop(); // Close the dialog
+
+                  // Ensure UI rebuilds before showing snackbar
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                            'Target berhasil diubah menjadi ${_targetService.formatCurrency(_targetService.yearlyTarget)}'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  });
                 } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(

@@ -5,9 +5,10 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/supabase_booking_service.dart';
 import '../services/supabase_auth_service.dart';
+import '../services/document_service.dart'; // Added import
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'admin/admin_dashboard_page.dart'; // Fixed import path
-import 'home_page.dart'; // Add import for HomePage
+import 'admin/admin_dashboard_page.dart';
+import 'home_page.dart';
 
 class KonfirmasiPembayaranPage extends StatefulWidget {
   final Map<String, dynamic> bookingData;
@@ -33,6 +34,8 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
   bool _isProcessingPayment = false;
   bool _isCreatingBooking =
       false; // Add this to prevent multiple booking creation
+
+  final DocumentService _documentService = DocumentService(); // Added service instance
 
   // Upload bukti pembayaran
   String? _uploadedImageUrl;
@@ -67,7 +70,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
   @override
   void initState() {
     super.initState();
-    // Set deadline 2 jam dari sekarang
     _deadline = DateTime.now().add(const Duration(hours: 2));
     _updateTimer();
 
@@ -75,11 +77,9 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
       _updateTimer();
     });
 
-    // Ambil metode pembayaran dari data booking
     _selectedPaymentMethod =
         widget.bookingData['selectedPaymentMethod'] ?? 'bni';
 
-    // Generate QR code data untuk pembayaran
     _generateQRCodeData();
   }
 
@@ -174,22 +174,19 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
     }
   }
 
-  // Pick file menggunakan file_picker
   Future<void> _pickBuktiPembayaran() async {
     try {
       FilePickerResult? result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
         allowMultiple: false,
         allowedExtensions: ['jpg', 'jpeg', 'png'],
-        withData: true, // Penting untuk web platform
+        withData: true,
       );
 
       if (result != null && result.files.isNotEmpty) {
         final pickedFile = result.files.single;
 
-        // Validasi ukuran file (max 5MB)
         if (pickedFile.size > 5 * 1024 * 1024) {
-          // 5MB
           setState(() {
             _uploadError = 'Ukuran file terlalu besar. Maksimal 5MB.';
           });
@@ -202,11 +199,9 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
       setState(() {
         _uploadError = 'Gagal memilih file: $e';
       });
-      print('❌ Error picking file: $e');
     }
   }
 
-  // Upload file ke Supabase Storage
   Future<void> _uploadFileToSupabase(PlatformFile pickedFile) async {
     try {
       setState(() {
@@ -217,12 +212,10 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
       final fileName =
           'bukti_pembayaran_${DateTime.now().millisecondsSinceEpoch}.jpg';
 
-      // Upload ke Supabase Storage menggunakan bytes untuk web compatibility
       await Supabase.instance.client.storage
           .from('payment-proofs')
           .uploadBinary(fileName, pickedFile.bytes!);
 
-      // Dapatkan public URL
       final imageUrl = Supabase.instance.client.storage
           .from('payment-proofs')
           .getPublicUrl(fileName);
@@ -231,24 +224,14 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
         _uploadedImageUrl = imageUrl;
         _isUploading = false;
       });
-
-      // Simpan URL untuk digunakan nanti setelah booking dibuat
-      setState(() {
-        _uploadedImageUrl = imageUrl;
-        _isUploading = false;
-      });
-
-      print('✅ Bukti pembayaran uploaded: $imageUrl');
     } catch (e) {
       setState(() {
         _isUploading = false;
         _uploadError = 'Gagal mengupload file: $e';
       });
-      print('❌ Error uploading to Supabase: $e');
     }
   }
 
-  // Simpan URL bukti pembayaran ke database
   Future<void> _saveBuktiPembayaranToDatabase(
       String imageUrl, String bookingId) async {
     try {
@@ -256,15 +239,11 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
         'bukti_pembayaran_url': imageUrl,
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', bookingId);
-
-      print(
-          '✅ Bukti pembayaran disimpan ke database untuk booking ID: $bookingId');
     } catch (e) {
-      print('❌ Error menyimpan ke database: $e');
+      print('Error saving payment proof to database: $e');
     }
   }
 
-  // Cek apakah booking sudah ada
   Future<Map<String, dynamic>?> _checkExistingBooking() async {
     try {
       final authService = SupabaseAuthService();
@@ -280,7 +259,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
       String fieldId = field['id']?.toString() ?? '';
       if (fieldId.isEmpty) {
-        // Gunakan field ID default berdasarkan nama field
         final fieldName = field['name']?.toString() ?? '';
         if (fieldName.contains('Training Soccer')) {
           fieldId = '5e41eea0-aef3-4112-9152-33a712078393';
@@ -303,19 +281,12 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
           .eq('time_slot', selectedTime)
           .maybeSingle();
 
-      if (existingBooking != null) {
-        print('⚠️ Found existing booking: $existingBooking');
-        return existingBooking;
-      }
-
-      return null;
+      return existingBooking;
     } catch (e) {
-      print('❌ Error checking existing booking: $e');
       return null;
     }
   }
 
-  // Tampilkan dialog konfirmasi jika booking sudah ada
   Future<void> _showExistingBookingDialog(
       Map<String, dynamic> existingBooking) async {
     return showDialog(
@@ -323,18 +294,18 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
       barrierDismissible: false,
       builder: (BuildContext context) {
         return AlertDialog(
-          title: const Text('⚠️ Booking Sudah Ada'),
+          title: const Text('Booking Sudah Ada'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('Anda sudah memiliki booking untuk:'),
               const SizedBox(height: 8),
-              Text('• Lapangan: ${widget.bookingData['field']['name']}'),
+              Text('Lapangan: ${widget.bookingData['field']['name']}'),
               Text(
-                  '• Tanggal: ${widget.bookingData['selectedDate'].toString().split(' ')[0]}'),
-              Text('• Waktu: ${widget.bookingData['selectedTime']}'),
-              Text('• Status: ${existingBooking['status']}'),
+                  'Tanggal: ${widget.bookingData['selectedDate'].toString().split(' ')[0]}'),
+              Text('Waktu: ${widget.bookingData['selectedTime']}'),
+              Text('Status: ${existingBooking['status']}'),
               const SizedBox(height: 16),
               const Text(
                   'Silakan pilih waktu lain atau cek riwayat booking Anda.'),
@@ -344,7 +315,7 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
             TextButton(
               onPressed: () {
                 Navigator.of(context).pop();
-                Navigator.of(context).pop(); // Kembali ke halaman sebelumnya
+                Navigator.of(context).pop();
               },
               child: const Text('Kembali'),
             ),
@@ -361,22 +332,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
     );
   }
 
-  double _getActualPrice(dynamic price) {
-    if (price == null) return 350000000.0;
-
-    if (price is num) {
-      return price.toDouble();
-    } else if (price is String) {
-      String cleanPrice = price.replaceAll(RegExp(r'Rp\.?\s*'), '');
-      cleanPrice = cleanPrice.replaceAll('.', '');
-      cleanPrice = cleanPrice.replaceAll(RegExp(r'[^0-9]'), '');
-      return double.tryParse(cleanPrice) ?? 350000000.0;
-    } else {
-      return 350000000.0;
-    }
-  }
-
-  // Show payment success dialog
   Future<void> _showPaymentSuccessDialog() async {
     return showDialog(
       context: context,
@@ -391,7 +346,7 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.1),
+                  color: Colors.green.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: const Icon(
@@ -469,14 +424,10 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
   }
 
   Future<void> _processPayment() async {
-    // Prevent multiple booking creation with stricter check
     if (_isCreatingBooking || _isProcessingPayment) {
-      print(
-          '⚠️ Payment processing already in progress, ignoring duplicate request');
       return;
     }
 
-    // Cek apakah bukti pembayaran sudah diupload
     if (_uploadedImageUrl == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -487,11 +438,8 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
       return;
     }
 
-    // Cek apakah booking sudah ada
     final existingBooking = await _checkExistingBooking();
     if (existingBooking != null) {
-      print('⚠️ Booking already exists, showing dialog to user');
-
       if (mounted) {
         await _showExistingBookingDialog(existingBooking);
       }
@@ -501,265 +449,119 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
     if (mounted) {
       setState(() {
         _isProcessingPayment = true;
-        _isCreatingBooking = true; // Set flag to prevent multiple requests
+        _isCreatingBooking = true;
       });
     }
 
-    print('🔍 DEBUG _processPayment START:');
-    print('  - Complete booking data: ${widget.bookingData}');
-    print('  - Booking data keys: ${widget.bookingData.keys.toList()}');
-
     try {
-      // Simulate payment processing
-      await Future.delayed(const Duration(seconds: 3));
-
-      // Add booking to Supabase
       final bookingService = SupabaseBookingService();
       final authService = SupabaseAuthService();
       final field = widget.bookingData['field'] as Map<String, dynamic>? ?? {};
       final selectedDate = widget.bookingData['selectedDate'] as DateTime?;
       final selectedTime = widget.bookingData['selectedTime'] as String?;
-      final totalPrice = widget.bookingData['totalPrice'] ??
-          15000000.0; // Default 15 juta sesuai rekomendasi
-
-      print('🔍 DEBUG KONFIRMASI PEMBAYARAN:');
-      print('  - Field data: $field');
-      print('  - Field keys: ${field.keys.toList()}');
-      print('  - Field ID: ${field['id']}');
-      print('  - Field ID type: ${field['id']?.runtimeType}');
-      print('  - Field ID is null: ${field['id'] == null}');
-      print('  - Field ID is empty: ${field['id']?.toString().isEmpty}');
-      print('  - Field name: ${field['name']}');
-      print('  - Field type: ${field['type']}');
-      print('  - Field price: ${field['price']}');
-      print('  - Selected date: $selectedDate');
-      print('  - Selected time: $selectedTime');
-      print('  - Total price: $totalPrice');
-      print('  - Total price type: ${totalPrice.runtimeType}');
-
-      // Get current user ID
+      final totalPrice = widget.bookingData['totalPrice'] ?? 15000000.0;
       final userId = authService.currentUser?.id;
-      print('🔍 Current user ID for booking: $userId');
-      print('🔍 User email: ${authService.currentUser?.email}');
 
       if (userId != null && selectedDate != null && selectedTime != null) {
-        print('📝 Creating booking in Supabase...');
-        print('  - Field ID: ${field['id']}');
-        print('  - User ID: $userId');
-        print('  - Date: $selectedDate');
-        print('  - Time: $selectedTime');
-        print('  - Price: $totalPrice');
-
-        // Test Supabase connection first
-        try {
-          final client = Supabase.instance.client;
-          print('🔍 Testing Supabase connection...');
-
-          // Test if we can read from bookings table
-          final testResponse =
-              await client.from('bookings').select('count').limit(1);
-          print('✅ Can read from bookings table: $testResponse');
-        } catch (e) {
-          print('❌ Supabase connection test failed: $e');
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Database connection failed: $e'),
-                backgroundColor: Colors.red,
-              ),
-            );
+        String fieldId = field['id']?.toString() ?? '';
+        if (fieldId.isEmpty) {
+          final fieldName = field['name']?.toString() ?? '';
+          if (fieldName.contains('Training Soccer')) {
+            fieldId = '5e41eea0-aef3-4112-9152-33a712078393';
+          } else if (fieldName.contains('SJH')) {
+            fieldId = 'c8f9d1a2-e4b5-4c6d-8e7f-9a0b1c2d3e4f';
+          } else if (fieldName.contains('Gedung Indoor') ||
+              fieldName.contains('Gd. Gymnasium')) {
+            fieldId = 'b646369d-c6cd-4f97-ae14-1d9e74204bb6';
+          } else {
+            fieldId = 'b646369d-c6cd-4f97-ae14-1d9e74204bb6';
           }
-          return;
         }
 
-        try {
-          // Get field ID with fallback
-          String fieldId = field['id']?.toString() ?? '';
-          if (fieldId.isEmpty) {
-            print('❌ Field ID is empty, trying alternative keys...');
-            fieldId = field['field_id']?.toString() ??
-                field['fieldId']?.toString() ??
-                '';
+        double finalPrice = 15000000.0;
+        if (totalPrice is num) {
+          finalPrice = totalPrice.toDouble();
+        } else if (totalPrice is String) {
+          String priceStr = totalPrice.toString().replaceAll(RegExp(r'[^0-9]'), '');
+          if (priceStr.isNotEmpty) {
+            finalPrice = double.tryParse(priceStr) ?? 15000000.0;
+          }
+        }
+
+        final bookingResult = await bookingService.createBooking(
+          fieldId: fieldId,
+          userId: userId,
+          bookingDate: selectedDate,
+          timeSlot: selectedTime,
+          paymentMethod: _selectedPaymentMethod ?? 'Tidak Diketahui',
+          totalPrice: finalPrice,
+        );
+
+        if (bookingResult != null) {
+          if (_uploadedImageUrl != null && _uploadedImageUrl!.isNotEmpty) {
+            await _saveBuktiPembayaranToDatabase(
+                _uploadedImageUrl!, bookingResult['id']);
           }
 
-          print('🔍 Final field ID: $fieldId');
-          print('🔍 Field ID is empty: ${fieldId.isEmpty}');
-
-          // If field ID is still empty, try to get it from database by field name
-          if (fieldId.isEmpty) {
-            print(
-                '⚠️ Field ID is empty, trying to get from database by field name');
+          // --- Start of Fix ---
+          final List<dynamic>? docUrlsDynamic = widget.bookingData['documentUrls'];
+          if (docUrlsDynamic != null && docUrlsDynamic.isNotEmpty) {
+            final List<String> documentUrls = docUrlsDynamic.cast<String>();
             try {
-              final fieldName = field['name']?.toString() ?? '';
-              if (fieldName.isNotEmpty) {
-                final validFieldId =
-                    await bookingService.getValidFieldId(fieldName);
-                if (validFieldId != null) {
-                  fieldId = validFieldId;
-                  print('✅ Found valid field ID from database: $fieldId');
-                } else {
-                  print('❌ No field found with name: $fieldName');
+              final documentNames = documentUrls.map((url) {
+                try {
+                  return Uri.decodeComponent(url.split('/').last.split('?').first);
+                } catch (e) {
+                  return 'dokumen_rekomendasi_${DateTime.now().millisecondsSinceEpoch}';
                 }
-              }
-            } catch (e) {
-              print('❌ Error getting field ID from database: $e');
-            }
-          }
+              }).toList();
 
-          // If field ID is still empty, use a valid field ID based on field name
-          if (fieldId.isEmpty) {
-            print('⚠️ Using field ID based on field name');
-            final fieldName = field['name']?.toString() ?? '';
-            if (fieldName.contains('Training Soccer')) {
-              fieldId = '5e41eea0-aef3-4112-9152-33a712078393';
-            } else if (fieldName.contains('SJH')) {
-              fieldId = 'c8f9d1a2-e4b5-4c6d-8e7f-9a0b1c2d3e4f';
-            } else if (fieldName.contains('Gedung Indoor') ||
-                fieldName.contains('Gd. Gymnasium')) {
-              fieldId = 'b646369d-c6cd-4f97-ae14-1d9e74204bb6';
-            } else {
-              fieldId =
-                  'b646369d-c6cd-4f97-ae14-1d9e74204bb6'; // Default to Gedung Indoor
-            }
-            print('✅ Using field ID: $fieldId for field: $fieldName');
-          }
-
-          print('🔍 Final processed field ID: $fieldId');
-
-          print('📝 Creating booking with data:');
-          print('  - Field ID: $fieldId');
-          print('  - User ID: $userId');
-          print('  - Date: ${selectedDate.toIso8601String().split('T')[0]}');
-          print('  - Time: $selectedTime');
-          print(
-              '  - Payment Method: ${_selectedPaymentMethod ?? 'Tidak Diketahui'}');
-          print('  - Price: $totalPrice (type: ${totalPrice.runtimeType})');
-
-          // Use simple price conversion
-          double finalPrice = 15000000.0; // Default 15 juta sesuai rekomendasi
-          if (totalPrice is num) {
-            finalPrice = totalPrice.toDouble();
-          } else if (totalPrice is String) {
-            // Parse string price
-            String priceStr = totalPrice.toString();
-            priceStr = priceStr.replaceAll(RegExp(r'Rp\.?\s*'), '');
-            priceStr = priceStr.replaceAll('.', ''); // Hapus titik ribuan
-            priceStr = priceStr.replaceAll(RegExp(r'[^0-9]'), '');
-
-            if (priceStr.isNotEmpty) {
-              finalPrice = double.tryParse(priceStr) ?? 15000000.0;
-            }
-          }
-
-          print('  - Final Price: $finalPrice');
-
-          print('🔍 About to call createBooking with:');
-          print('  - fieldId: $fieldId (${fieldId.runtimeType})');
-          print('  - userId: $userId (${userId.runtimeType})');
-          print('  - bookingDate: $selectedDate (${selectedDate.runtimeType})');
-          print('  - timeSlot: $selectedTime (${selectedTime.runtimeType})');
-          print(
-              '  - paymentMethod: ${_selectedPaymentMethod ?? 'Tidak Diketahui'}');
-          print('  - totalPrice: $finalPrice (${finalPrice.runtimeType})');
-
-          final bookingResult = await bookingService.createBooking(
-            fieldId: fieldId,
-            userId: userId,
-            bookingDate: selectedDate,
-            timeSlot: selectedTime,
-            paymentMethod: _selectedPaymentMethod ??
-                'Tidak Diketahui', // Gunakan payment method yang sebenarnya
-            totalPrice: finalPrice,
-          );
-
-          print('📊 Booking result: $bookingResult');
-          print('📊 Success type: ${bookingResult.runtimeType}');
-
-          if (bookingResult != null) {
-            print('✅ Booking created successfully in Supabase');
-            print('📊 Created booking ID: ${bookingResult['id']}');
-
-            // Simpan URL bukti pembayaran ke database jika ada
-            if (_uploadedImageUrl != null && _uploadedImageUrl!.isNotEmpty) {
-              await _saveBuktiPembayaranToDatabase(
-                  _uploadedImageUrl!, bookingResult['id']);
-            }
-
-            // Refresh admin dashboard
-            try {
-              await AdminDashboardPage.refreshDashboardFromOutside();
-              print('✅ Admin dashboard refreshed');
-            } catch (e) {
-              print('⚠️ Could not refresh admin dashboard: $e');
-            }
-
-            // Refresh booking count di home page
-            try {
-              await HomePage.refreshBookingCount();
-              print('✅ Home page booking count refreshed');
-            } catch (e) {
-              print('⚠️ Could not refresh home page booking count: $e');
-            }
-
-            if (mounted) {
-              // Clear any existing snackbars first
-              ScaffoldMessenger.of(context).hideCurrentSnackBar();
-
-              // Show success dialog
-              await _showPaymentSuccessDialog();
-
-              // Navigate to home page
-              Navigator.of(context).pushReplacementNamed('/home');
-            }
-          } else {
-            print('❌ Failed to create booking in Supabase');
-            print('❌ Booking service returned false');
-
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Gagal membuat booking di database'),
-                  backgroundColor: Colors.red,
-                ),
+              await _documentService.saveBookingDocuments(
+                bookingResult['id'],
+                documentUrls,
+                documentNames,
               );
+            } catch (e) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Gagal menyimpan dokumen rekomendasi: $e'),
+                    backgroundColor: Colors.orange,
+                  ),
+                );
+              }
             }
           }
-        } catch (e) {
-          print('❌ Exception during booking creation: $e');
-          print('❌ Exception type: ${e.runtimeType}');
-          print('❌ Exception stack trace: ${StackTrace.current}');
+          // --- End of Fix ---
 
-          // Handle specific error cases
-          String errorMessage = 'Terjadi kesalahan saat membuat booking';
+          try {
+            await AdminDashboardPage.refreshDashboardFromOutside();
+          } catch (e) {
+            print('Could not refresh admin dashboard: $e');
+          }
 
-          if (e.toString().contains('Booking sudah ada')) {
-            errorMessage =
-                'Booking sudah ada untuk lapangan, tanggal, dan waktu yang sama. Silakan pilih waktu lain.';
-          } else if (e.toString().contains('duplicate key')) {
-            errorMessage =
-                'Booking sudah ada. Silakan cek riwayat booking Anda.';
-          } else if (e.toString().contains('PostgrestException')) {
-            errorMessage = 'Gagal terhubung ke database. Silakan coba lagi.';
-          } else if (e.toString().contains('AuthException')) {
-            errorMessage = 'Sesi Anda telah berakhir. Silakan login kembali.';
+          try {
+            HomePage.refreshBookingCount();
+          } catch (e) {
+            print('Could not refresh home page booking count: $e');
           }
 
           if (mounted) {
+            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+            await _showPaymentSuccessDialog();
+            Navigator.of(context).pushReplacementNamed('/home');
+          }
+        } else {
+          if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(errorMessage),
+              const SnackBar(
+                content: Text('Gagal membuat booking di database'),
                 backgroundColor: Colors.red,
-                duration: const Duration(seconds: 5),
               ),
             );
           }
         }
       } else {
-        print('❌ Missing required data for booking:');
-        print('  - User ID: $userId');
-        print('  - Selected Date: $selectedDate');
-        print('  - Selected Time: $selectedTime');
-
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -770,8 +572,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
         }
       }
     } catch (e) {
-      print('❌ General error in _processPayment: $e');
-
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -782,22 +582,19 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
         );
       }
     } finally {
-      // Reset flags setelah selesai (baik sukses maupun error)
       if (mounted) {
         setState(() {
           _isProcessingPayment = false;
           _isCreatingBooking = false;
         });
       }
-      print('🔄 Payment processing completed, flags reset');
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final field = widget.bookingData['field'] as Map<String, dynamic>? ?? {};
-    final totalPrice = widget.bookingData['totalPrice'] ??
-        15000000.0; // Default 15 juta sesuai rekomendasi
+    final totalPrice = widget.bookingData['totalPrice'] ?? 15000000.0;
 
     return Scaffold(
       appBar: AppBar(
@@ -810,7 +607,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Booking Summary Card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -905,7 +701,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
             const SizedBox(height: 16),
 
-            // Payment Method Card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -928,10 +723,8 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                       ),
                       child: Row(
                         children: [
-                          // Logo metode pembayaran dinamis
                           Builder(
                             builder: (context) {
-                              // Pastikan nilai tidak null dan lowercase
                               final paymentMethod =
                                   (_selectedPaymentMethod ?? 'bni')
                                       .toLowerCase();
@@ -942,7 +735,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                                 width: 40,
                                 height: 40,
                                 errorBuilder: (context, error, stackTrace) {
-                                  // Fallback ke icon jika logo tidak ditemukan
                                   return Container(
                                     width: 40,
                                     height: 40,
@@ -977,7 +769,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
             const SizedBox(height: 16),
 
-            // QR Code Card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -1002,7 +793,7 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                               borderRadius: BorderRadius.circular(12),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.grey.withValues(alpha: 0.2),
+                                  color: Colors.grey.withOpacity(0.2),
                                   spreadRadius: 1,
                                   blurRadius: 4,
                                   offset: const Offset(0, 2),
@@ -1026,7 +817,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
             const SizedBox(height: 16),
 
-            // Upload Bukti Pembayaran Card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -1042,7 +832,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                     ),
                     const SizedBox(height: 16),
 
-                    // Upload area
                     GestureDetector(
                       onTap: _uploadedImageUrl == null && !_isUploading
                           ? _pickBuktiPembayaran
@@ -1060,13 +849,12 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                           ),
                           borderRadius: BorderRadius.circular(12),
                           color: _uploadedImageUrl != null
-                              ? Colors.green.withValues(alpha: 0.1)
+                              ? Colors.green.withOpacity(0.1)
                               : Colors.grey.shade50,
                         ),
                         child: Column(
                           children: [
                             if (_uploadedImageUrl != null) ...[
-                              // Show uploaded image
                               Container(
                                 width: 120,
                                 height: 120,
@@ -1095,14 +883,13 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                               ),
                               const SizedBox(height: 12),
                               const Text(
-                                '✅ Bukti pembayaran berhasil diupload',
+                                'Bukti pembayaran berhasil diupload',
                                 style: TextStyle(
                                   color: Colors.green,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ] else ...[
-                              // Upload button
                               Icon(
                                 Icons.cloud_upload_outlined,
                                 size: 48,
@@ -1136,7 +923,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
                     const SizedBox(height: 12),
 
-                    // Upload button
                     if (_uploadedImageUrl == null)
                       SizedBox(
                         width: double.infinity,
@@ -1165,13 +951,12 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
                         ),
                       ),
 
-                    // Error message
                     if (_uploadError != null) ...[
                       const SizedBox(height: 8),
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: Colors.red.withValues(alpha: 0.1),
+                          color: Colors.red.withOpacity(0.1),
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -1190,7 +975,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
             const SizedBox(height: 16),
 
-            // Timer Card
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16.0),
@@ -1238,7 +1022,6 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
 
             const SizedBox(height: 24),
 
-            // Payment Button
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -1292,7 +1075,7 @@ class _KonfirmasiPembayaranPageState extends State<KonfirmasiPembayaranPage> {
             borderRadius: BorderRadius.circular(8),
             boxShadow: [
               BoxShadow(
-                color: Colors.grey.withValues(alpha: 0.2),
+                color: Colors.grey.withOpacity(0.2),
                 spreadRadius: 1,
                 blurRadius: 2,
                 offset: const Offset(0, 1),

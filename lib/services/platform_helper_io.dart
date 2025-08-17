@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
-import 'package:open_file/open_file.dart';
+import 'package:file_picker/file_picker.dart';
 
 class PlatformHelperImpl {
   static Future<String> downloadFile({
@@ -9,19 +9,21 @@ class PlatformHelperImpl {
     required String fileType,
   }) async {
     try {
-      // Coba simpan di direktori temporary sistem
-      final tempDir = Directory.systemTemp;
-      final tempFile = File('${tempDir.path}/$fileName');
-      await tempFile.writeAsBytes(bytes);
+      final String? outputFile = await FilePicker.platform.saveFile(
+        dialogTitle: 'Simpan Laporan PDF Anda',
+        fileName: fileName,
+      );
 
-      final savedPath = tempFile.path;
-      print('✅ File berhasil disimpan di temporary: $savedPath');
-
-      // Buka file secara otomatis
-      await OpenFile.open(tempFile.path);
-      return savedPath;
+      if (outputFile != null) {
+        final file = File(outputFile);
+        await file.writeAsBytes(bytes);
+        return outputFile;
+      } else {
+        // User canceled the picker
+        return '';
+      }
     } catch (e) {
-      print('❌ Error saving file on IO platform: $e');
+      print('❌ Error saving file with FilePicker: $e');
       return '';
     }
   }

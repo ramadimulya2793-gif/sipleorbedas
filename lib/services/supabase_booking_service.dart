@@ -1,43 +1,30 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:intl/intl.dart';
 
 class SupabaseBookingService {
   final SupabaseClient _supabase = Supabase.instance.client;
 
-  // Get available time slots for a specific field and date
-  Future<List<String>> getAvailableTimeSlots(
-      String fieldId, DateTime date) async {
+  Future<List<int>> getBookedHours(String fieldId, DateTime date) async {
     try {
-      // Get all time slots
-      final allTimeSlots = [
-        '10.00',
-        '11.00',
-        '12.00',
-        '13.00',
-        '14.00',
-        '15.00',
-        '16.00',
-        '17.00',
-        '18.00',
-        '19.00',
-        '20.00'
-      ];
-
-      // Get booked time slots for this field and date
       final response = await _supabase
           .from('bookings')
           .select('time_slot')
           .eq('field_id', fieldId)
-          .eq('booking_date', date.toIso8601String().split('T')[0])
-          .eq('status', 'confirmed');
+          .eq('booking_date', DateFormat('yyyy-MM-dd').format(date))
+          .inFilter('status', ['confirmed', 'pending']); // Corrected filter
 
-      final bookedSlots = (response as List)
-          .map((booking) => booking['time_slot'] as String)
-          .toList();
+      if (response.isEmpty) {
+        return [];
+      }
 
-      // Return available slots (all slots minus booked slots)
-      return allTimeSlots.where((slot) => !bookedSlots.contains(slot)).toList();
+      final bookedHours = response.map<int>((booking) {
+        final timeSlot = booking['time_slot'] as String;
+        return int.parse(timeSlot.split('.')[0]);
+      }).toList();
+
+      return bookedHours;
     } catch (e) {
-      print('❌ Error getting available time slots: $e');
+      print('Error getting booked hours: $e');
       return [];
     }
   }
@@ -53,12 +40,6 @@ class SupabaseBookingService {
   }) async {
     try {
       print('🔍 Creating booking with payment method: $paymentMethod');
-
-      // Ensure field_id is a valid UUID format
-      if (!fieldId.contains('-')) {
-        print('⚠️ Field ID is not UUID format, converting...');
-        fieldId = '00000000-0000-0000-0000-${fieldId.padLeft(12, '0')}';
-      }
 
       // Cek apakah booking sudah ada untuk user, field, date, dan time yang sama
       print('🔍 Checking for existing booking...');
@@ -167,75 +148,49 @@ class SupabaseBookingService {
     try {
       print('🔍 Getting bookings for user: $userId');
 
-      // Query bookings tanpa join dulu
+      // Query bookings with joins for fields and compensation_vouchers
+      // Specify explicit relationship to avoid ambiguity
       final response = await _supabase
           .from('bookings')
-          .select('*')
+          .select(
+              '*, fields(*), booking_documents!inner(*), compensation_vouchers!compensation_vouchers_booking_id_override_fkey(*)') // Specify exact relationship
           .eq('user_id', userId)
           .order('created_at', ascending: false);
 
       print('📊 Found ${(response as List).length} bookings for user');
 
-      // Debug: print setiap booking
-      for (int i = 0; i < (response as List).length; i++) {
-        final booking = (response as List)[i];
-        print('📊 Booking $i:');
-        print('  - Field ID: ${booking['field_id']}');
-        print('  - Status: ${booking['status']}');
-        print('  - Date: ${booking['booking_date']}');
-        print('  - Time: ${booking['time_slot']}');
-      }
-
-      // Fetch field data separately untuk setiap booking
-      final bookingsWithFields = <Map<String, dynamic>>[];
+      final bookingsWithEnrichedData = <Map<String, dynamic>>[];
 
       for (final booking in response) {
-        try {
-          // Get field data
-          final fieldResponse = await _supabase
-              .from('fields')
-              .select('name, type, price')
-              .eq('id', booking['field_id'])
-              .maybeSingle();
-
-          String fieldName = 'Lapangan Tidak Diketahui';
-          String fieldType = 'Unknown';
-          double fieldPrice = 0.0;
-
-          if (fieldResponse != null) {
-            fieldName = fieldResponse['name'] ?? 'Lapangan Tidak Diketahui';
-            fieldType = fieldResponse['type'] ?? 'Unknown';
-            fieldPrice = (fieldResponse['price'] ?? 0.0).toDouble();
-
-            print('✅ Field data for booking ${booking['id']}:');
-            print('  - Field Name: $fieldName');
-            print('  - Field Type: $fieldType');
-            print('  - Field Price: $fieldPrice');
-          } else {
-            print(
-                '❌ No field data found for booking ${booking['id']} with field_id: ${booking['field_id']}');
-          }
-
-          bookingsWithFields.add({
-            ...Map<String, dynamic>.from(booking),
-            'field_name': fieldName,
-            'field_type': fieldType,
-            'field_price': fieldPrice,
-          });
-        } catch (e) {
-          print('❌ Error fetching field data for booking ${booking['id']}: $e');
-          // Add booking without field data
-          bookingsWithFields.add({
-            ...Map<String, dynamic>.from(booking),
-            'field_name': 'Lapangan Tidak Diketahui',
-            'field_type': 'Unknown',
-            'field_price': 0.0,
-          });
+        // Extract field data from joined table
+        String fieldName = 'Lapangan Tidak Diketahui';
+        String fieldType = 'Unknown';
+        double fieldPrice = 0.0;
+        if (booking['fields'] != null) {
+          fieldName = booking['fields']['name'] ?? 'Lapangan Tidak Diketahui';
+          fieldType = booking['fields']['type'] ?? 'Unknown';
+          fieldPrice = (booking['fields']['price'] as num?)?.toDouble() ?? 0.0;
         }
+
+        // Check for compensation voucher existence
+        bool hasCompensationVoucher = false;
+        if (booking['compensation_vouchers'] != null &&
+            (booking['compensation_vouchers'] as List).isNotEmpty) {
+          hasCompensationVoucher = true;
+        }
+
+        bookingsWithEnrichedData.add({
+          ...Map<String, dynamic>.from(booking),
+          'field_name': fieldName,
+          'field_type': fieldType,
+          'field_price': fieldPrice,
+          'has_compensation_voucher': hasCompensationVoucher, // Add this flag
+        });
       }
 
-      print('✅ Successfully processed ${bookingsWithFields.length} bookings');
-      return bookingsWithFields;
+      print(
+          '✅ Successfully processed ${bookingsWithEnrichedData.length} bookings with enriched data');
+      return bookingsWithEnrichedData;
     } catch (e) {
       print('❌ Error getting user bookings: $e');
       return [];
@@ -253,49 +208,30 @@ class SupabaseBookingService {
 
       final response = await _supabase
           .from('bookings')
-          .select('*')
+          .select('*, fields!inner(*), profiles!inner(*)') // More robust join
           .gte('booking_date', startDateStr)
           .lte('booking_date', endDateStr)
           .order('created_at', ascending: false);
 
       print('📊 Found ${(response as List).length} bookings for date range');
 
-      final bookings =
-          await Future.wait((response as List).map((booking) async {
-        // Get field info
-        String fieldName = 'Lapangan Tidak Diketahui';
-        try {
-          final fieldResponse = await _supabase
-              .from('fields')
-              .select('name')
-              .eq('id', booking['field_id'])
-              .single();
-          fieldName = fieldResponse['name'] ?? 'Lapangan Tidak Diketahui';
-        } catch (e) {
-          print('❌ Error getting field info: $e');
-        }
+      final bookings = (response as List).map((booking) {
+        final fieldName = (booking['fields'] != null)
+            ? booking['fields']['name'] ?? 'Lapangan Tidak Diketahui'
+            : 'Lapangan Tidak Diketahui';
 
-        // Get user info
-        String userName = 'User Tidak Diketahui';
-        try {
-          final userResponse = await _supabase
-              .from('profiles')
-              .select('name')
-              .eq('id', booking['user_id'])
-              .single();
-          userName = userResponse['name'] ?? 'User Tidak Diketahui';
-        } catch (e) {
-          print('❌ Error getting user info: $e');
-        }
+        final userName = (booking['profiles'] != null)
+            ? booking['profiles']['name'] ?? 'User Tidak Diketahui'
+            : 'User Tidak Diketahui';
 
         return {
-          ...booking,
-          'field_name': fieldName,
-          'user_name': userName,
+          ...Map<String, dynamic>.from(booking),
+          'fieldName': fieldName,
+          'userName': userName,
         };
-      }));
+      }).toList();
 
-      return bookings.cast<Map<String, dynamic>>();
+      return bookings;
     } catch (e) {
       print('❌ Error getting bookings by date range: $e');
       return [];
@@ -306,7 +242,12 @@ class SupabaseBookingService {
   Future<Map<String, dynamic>> getBookingStatisticsByDateRange(
       DateTime startDate, DateTime endDate) async {
     try {
+      print('🔍 Debug: getBookingStatisticsByDateRange called with startDate: $startDate, endDate: $endDate');
       final bookings = await getBookingsByDateRange(startDate, endDate);
+      print('🔍 Debug: Bookings received in getBookingStatisticsByDateRange: ${bookings.length}');
+      if (bookings.isNotEmpty) {
+        print('🔍 Debug: First booking in statistics: ${bookings.first}');
+      }
 
       final totalBookings = bookings.length;
       final confirmedBookings =
@@ -325,6 +266,14 @@ class SupabaseBookingService {
           totalRevenue += (booking['total_price'] ?? 0.0).toDouble();
         }
       }
+
+      print('📊 Debug: Calculated Statistics:');
+      print('  - Total Bookings: $totalBookings');
+      print('  - Confirmed Bookings: $confirmedBookings');
+      print('  - - Completed Bookings: $completedBookings');
+      print('  - Pending Bookings: $pendingBookings');
+      print('  - Cancelled Bookings: $cancelledBookings');
+      print('  - Total Revenue: $totalRevenue');
 
       return {
         'totalBookings': totalBookings,
@@ -352,40 +301,40 @@ class SupabaseBookingService {
     try {
       print('🔍 Getting all bookings from Supabase...');
 
-      // Test query sederhana dulu
-      try {
-        final simpleResponse = await _supabase.from('bookings').select('*');
-        print(
-            '📊 Simple query result: ${(simpleResponse as List).length} bookings');
-      } catch (e) {
-        print('❌ Error with simple query: $e');
-      }
-
-      // Test query dengan join
-      final response = await _supabase
+            final response = await _supabase
           .from('bookings')
-          .select('*')
+          .select('*, fields(*), profiles(*), booking_documents(*)') // Use joins for efficiency
           .order('created_at', ascending: false);
 
-      print('📊 Raw response from getAllBookings: $response');
+      print('📊 Raw response from getAllBookings with joins: $response');
       print('📊 Total bookings found: ${(response as List).length}');
-
-      // Debug: cek setiap booking dari response
-      for (int i = 0; i < (response as List).length; i++) {
-        final booking = (response as List)[i];
-        print('📊 Raw booking $i:');
-        print('  - Field ID: ${booking['field_id']}');
-        print('  - User ID: ${booking['user_id']}');
-        print('  - Fields data: ${booking['fields']}');
-        print('  - Users data: ${booking['users']}');
-        print('  - Status: ${booking['status']}');
+      if ((response as List).isEmpty) {
+        print(
+            '⚠️ Supabase returned an empty list for getAllBookings. Check database and permissions.');
       }
 
       final bookings =
           await Future.wait((response as List).map((booking) async {
         print(
             '📊 Processing booking - Status: ${booking['status']} - Created: ${booking['created_at']}');
+        print('--- DEBUG: booking_documents data: ${booking['booking_documents']} ---');
         print('📊 Bukti pembayaran URL: ${booking['bukti_pembayaran_url']}');
+
+        // Extract field data from joined table
+        String fieldName = 'Lapangan Tidak Diketahui';
+        String fieldType = 'Unknown';
+        double fieldPrice = 0.0;
+        if (booking['fields'] != null) {
+          fieldName = booking['fields']['name'] ?? 'Lapangan Tidak Diketahui';
+          fieldType = booking['fields']['type'] ?? 'Unknown';
+          fieldPrice = (booking['fields']['price'] as num?)?.toDouble() ?? 0.0;
+        }
+
+        // Extract user data from joined table
+        String userName = 'User Tidak Diketahui';
+        if (booking['profiles'] != null) {
+          userName = booking['profiles']['name'] ?? 'User Tidak Diketahui';
+        }
 
         // Format price with dots
         double price;
@@ -403,48 +352,6 @@ class SupabaseBookingService {
                   (Match match) => '${match[1]}.',
                 )}';
 
-        // Get field info from fields table
-        String fieldName = 'Lapangan Tidak Diketahui';
-        String fieldType = 'Unknown';
-        double fieldPrice = 0.0;
-
-        try {
-          print('🔍 Looking for field with ID: ${booking['field_id']}');
-
-          // Cek dulu apakah field ada
-          final allFields = await _supabase.from('fields').select('id, name');
-          print('📊 All available fields: $allFields');
-
-          final fieldResponse = await _supabase
-              .from('fields')
-              .select('name, type, price')
-              .eq('id', booking['field_id'])
-              .single();
-
-          fieldName = fieldResponse['name'] ?? 'Lapangan Tidak Diketahui';
-          fieldType = fieldResponse['type'] ?? 'Unknown';
-          fieldPrice = (fieldResponse['price'] as num?)?.toDouble() ?? 0.0;
-
-          print('✅ Found field: $fieldName ($fieldType) - Rp $fieldPrice');
-        } catch (e) {
-          print('❌ Error getting field info for ID ${booking['field_id']}: $e');
-        }
-
-        // Get user name from profiles table
-        String userName = 'User Tidak Diketahui';
-        try {
-          final userResponse = await _supabase
-              .from('profiles')
-              .select('name')
-              .eq('id', booking['user_id'])
-              .single();
-
-          userName = userResponse['name'] ?? 'User Tidak Diketahui';
-          print('🔍 User name: $userName for user_id: ${booking['user_id']}');
-        } catch (e) {
-          print('❌ Error getting user info: $e');
-        }
-
         // Format tanggal dan waktu
         String formattedDate = '';
         String formattedTime = '';
@@ -453,13 +360,13 @@ class SupabaseBookingService {
           try {
             final date = DateTime.parse(booking['booking_date']);
             final days = [
-              'Minggu',
               'Senin',
               'Selasa',
               'Rabu',
               'Kamis',
               'Jumat',
-              'Sabtu'
+              'Sabtu',
+              'Minggu'
             ];
             final months = [
               'Januari',
@@ -496,6 +403,7 @@ class SupabaseBookingService {
           'formatted_date': formattedDate,
           'formatted_time': formattedTime,
           'bukti_pembayaran_url': booking['bukti_pembayaran_url'],
+          'booking_documents': booking['booking_documents'],
         };
       }));
 
@@ -522,10 +430,12 @@ class SupabaseBookingService {
           .eq('id', bookingId)
           .select();
 
-      print('✅ Booking status updated successfully: $response');
+      print('✅ Booking status updated successfully. Response: $response');
       return true;
     } catch (e) {
       print('❌ Error updating booking status: $e');
+      print('❌ Error type: ${e.runtimeType}');
+      print('❌ Error details: ${e.toString()}');
       return false;
     }
   }
@@ -607,7 +517,7 @@ class SupabaseBookingService {
           .eq('field_id', fieldId)
           .eq('booking_date', date.toIso8601String().split('T')[0])
           .eq('time_slot', timeSlot)
-          .eq('status', 'confirmed');
+          .inFilter('status', ['confirmed', 'pending']); // Corrected filter
 
       return (response as List).isEmpty;
     } catch (e) {
@@ -633,12 +543,15 @@ class SupabaseBookingService {
           bookings.where((b) => b['status'] == 'completed').length;
       int pendingBookings =
           bookings.where((b) => b['status'] == 'pending').length;
+      int cancelledBookings =
+          bookings.where((b) => b['status'] == 'cancelled').length;
 
       print('📊 Bookings by status:');
       print('  - Total: $totalBookings');
       print('  - Active (confirmed): $activeBookings');
       print('  - Completed: $completedBookings');
       print('  - Pending: $pendingBookings');
+      print('  - Cancelled: $cancelledBookings');
 
       // Calculate total revenue (all confirmed and completed bookings)
       double totalRevenue = 0.0;
@@ -679,6 +592,7 @@ class SupabaseBookingService {
         'activeBookings': activeBookings,
         'completedBookings': completedBookings,
         'pendingBookings': pendingBookings,
+        'cancelledBookings': cancelledBookings,
         'totalRevenue': totalRevenue,
         'yearlyRevenue': yearlyRevenue, // Add yearly revenue
         'currentYear': currentYear,
@@ -696,6 +610,7 @@ class SupabaseBookingService {
         'activeBookings': 0,
         'completedBookings': 0,
         'pendingBookings': 0,
+        'cancelledBookings': 0,
         'totalRevenue': 0.0,
         'yearlyRevenue': 0.0,
         'currentYear': DateTime.now().year,
@@ -1000,5 +915,28 @@ class SupabaseBookingService {
     );
 
     return 'Rp $formatted';
+  }
+
+  // Reschedule a booking that was overridden
+  Future<bool> rescheduleBooking({
+    required String bookingId,
+    required DateTime newDate,
+    required String newTimeSlot,
+  }) async {
+    try {
+      print('🔄 Rescheduling booking $bookingId to $newDate at $newTimeSlot');
+      await _supabase.from('bookings').update({
+        'booking_date': newDate.toIso8601String().split('T')[0],
+        'time_slot': newTimeSlot,
+        'status': 'confirmed', // Set status back to Confirmed
+        'updated_at': DateTime.now().toIso8601String(),
+      }).eq('id', bookingId);
+
+      print('✅ Booking rescheduled successfully');
+      return true;
+    } catch (e) {
+      print('❌ Error rescheduling booking: $e');
+      return false;
+    }
   }
 }

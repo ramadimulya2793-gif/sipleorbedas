@@ -106,6 +106,8 @@ class _SearchPageState extends State<SearchPage> {
               'id': field['id'],
               'type': field['type'],
               'status': field['status'],
+              'jenis_retribusi': field['jenis_retribusi'] ?? 'N/A',
+              'kategori': field['category'] ?? 'N/A',
             };
           }).toList();
 
@@ -267,6 +269,9 @@ class _SearchPageState extends State<SearchPage> {
                               reviews: field['reviews'].toString(),
                               imageAsset: field['image'],
                               status: field['status'],
+                              jenisRetribusi: field['jenis_retribusi'],
+                              kategori: field['kategori'],
+                              tipe: field['type'],
                             ),
                           );
                         },
@@ -286,6 +291,9 @@ class _FieldCard extends StatelessWidget {
   final String reviews;
   final String imageAsset;
   final String? status;
+  final String? jenisRetribusi;
+  final String? kategori;
+  final String? tipe;
 
   const _FieldCard({
     required this.title,
@@ -295,7 +303,23 @@ class _FieldCard extends StatelessWidget {
     required this.reviews,
     required this.imageAsset,
     this.status,
+    this.jenisRetribusi,
+    this.kategori,
+    this.tipe,
   });
+
+  Widget _buildInfoChip(String text) {
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+          color: Colors.grey[200], borderRadius: BorderRadius.circular(4)),
+      child: Text(text,
+          style: TextStyle(fontSize: 10, color: Colors.grey[700]),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -462,6 +486,12 @@ class _FieldCard extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (jenisRetribusi != null && jenisRetribusi!.isNotEmpty)
+                      _buildInfoChip('Retribusi: $jenisRetribusi'),
+                    if (kategori != null && kategori!.isNotEmpty)
+                      _buildInfoChip('Kategori: $kategori'),
+                    if (tipe != null && tipe!.isNotEmpty)
+                      _buildInfoChip('Tipe: $tipe'),
                   ],
                 ),
               ),

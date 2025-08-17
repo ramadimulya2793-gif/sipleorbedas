@@ -1,200 +1,138 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:async';
-import '../widgets/custom_notification_widget.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/notification_model.dart';
 
 class NotificationService {
-  static bool _isInitialized = false;
+  final SupabaseClient _supabase = Supabase.instance.client;
 
-  static Future<void> initialize() async {
-    if (_isInitialized) return;
-    _isInitialized = true;
-    print('✅ Notification service initialized (disabled)');
-  }
-
-  // static void _onNotificationTapped(NotificationResponse response) {
-  //   print('🔔 Notification tapped: ${response.payload}');
-  // }
-
-  static Duration _parseReminderTime(String reminderTime) {
-    switch (reminderTime) {
-      case '30 menit sebelum':
-        return const Duration(minutes: 30);
-      case '1 jam sebelum':
-        return const Duration(hours: 1);
-      case '2 jam sebelum':
-        return const Duration(hours: 2);
-      case '1 hari sebelum':
-        return const Duration(days: 1);
-      case '10 detik sebelum':
-        return const Duration(seconds: 10); // For testing
-      default:
-        return const Duration(hours: 1);
-    }
-  }
-
-  static Future<void> scheduleBookingReminder({
-    required String bookingId,
-    required DateTime bookingDate,
-    required String fieldName,
-    required String timeSlot,
-    String? customReminderTime,
-  }) async {
+  Future<List<NotificationModel>> getNotifications() async {
     try {
-      final isEnabled = await _isBookingRemindersEnabled();
-      if (!isEnabled) {
-        print('⚠️ Booking reminders are disabled');
-        return;
-      }
+      final user = _supabase.auth.currentUser;
+      if (user == null) return [];
 
-      final reminderTime =
-          customReminderTime ?? await _getReminderTimeFromSettings();
-      final reminderDuration = _parseReminderTime(reminderTime);
+      final response = await _supabase
+          .from('notifications_new')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', ascending: false)
+          .limit(50);
 
-      DateTime reminderDateTime;
-      if (reminderTime == '10 detik sebelum') {
-        reminderDateTime = DateTime.now().add(const Duration(seconds: 10));
-        print('🧪 Using test reminder time: 10 seconds from now');
-      } else {
-        reminderDateTime = bookingDate.subtract(reminderDuration);
-      }
-
-      if (!reminderDateTime.isAfter(DateTime.now())) {
-        print(
-            '⚠️ Reminder time is in the past, scheduling for 5 seconds from now');
-        reminderDateTime = DateTime.now().add(const Duration(seconds: 5));
-      }
-
-      // const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      //   'booking_reminders',
-      //   'Booking Reminders',
-      //   channelDescription: 'Reminders for upcoming bookings',
-      //   importance: Importance.high,
-      //   priority: Priority.high,
-      //   showWhen: true,
-      //   enableVibration: true,
-      //   enableLights: true,
-      //   color: Color(0xFF2196F3),
-      //   largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-      //   styleInformation: BigTextStyleInformation(''),
-      // );
-      // const DarwinNotificationDetails iOSDetails = DarwinNotificationDetails(
-      //   presentAlert: true,
-      //   presentBadge: true,
-      //   presentSound: true,
-      // );
-      // const NotificationDetails notificationDetails = NotificationDetails(
-      //   android: androidDetails,
-      //   iOS: iOSDetails,
-      // );
-
-      // Schedule notification
-      // await _notifications.zonedSchedule(
-      //   int.parse(bookingId), // Use booking ID as notification ID
-      //   '⏰ Pengingat Booking',
-      //   'Anda memiliki booking lapangan $fieldName pada $timeSlot. Jangan lupa datang tepat waktu!',
-      //   tz.TZDateTime.from(reminderDateTime, tz.local),
-      //   notificationDetails,
-      //   androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      //   uiLocalNotificationDateInterpretation:
-      //       UILocalNotificationDateInterpretation.absoluteTime,
-      //   payload: 'booking_reminder_$bookingId',
-      // );
-
-      print('✅ Reminder scheduled successfully for: $reminderDateTime');
+      return response.map((e) => NotificationModel.fromJson(e)).toList();
     } catch (e) {
-      print('❌ Error scheduling reminder: $e');
-    }
-  }
-
-  static Future<void> cancelBookingReminder(String bookingId) async {
-    try {
-      // await _notifications.cancel(int.parse(bookingId));
-      print('✅ Reminder cancelled for booking: $bookingId');
-    } catch (e) {
-      print('❌ Error cancelling reminder: $e');
-    }
-  }
-
-  static Future<void> showTestNotification({BuildContext? context}) async {
-    try {
-      if (context != null) {
-        CustomNotificationHelper.show(
-          context: context,
-          title: '💳 Pengingat Pembayaran',
-          message: 'Jangan lupa selesaikan pembayaran booking Anda',
-          imageAsset: 'assets/logo/icon_sipelor.png',
-          backgroundColor: const Color(0xFF2196F3),
-          duration: const Duration(seconds: 10),
-          onTap: () {
-            print('🔔 Payment reminder tapped');
-          },
-        );
-      }
-
-      // const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      //   'test_notifications',
-      //   'Test Notifications',
-      //   channelDescription: 'Test notifications for development',
-      //   importance: Importance.high,
-      //   priority: Priority.high,
-      //   showWhen: true,
-      //   enableVibration: true,
-      //   enableLights: true,
-      //   color: Color(0xFF4CAF50),
-      //   largeIcon: DrawableResourceAndroidBitmap('@mipmap/ic_launcher'),
-      //   styleInformation: BigTextStyleInformation(''),
-      // );
-      // const DarwinNotificationDetails iOSDetails = DarwinNotificationDetails(
-      //   presentAlert: true,
-      //   presentBadge: true,
-      //   presentSound: true,
-      // );
-      // const NotificationDetails notificationDetails = NotificationDetails(
-      //   android: androidDetails,
-      //   iOS: iOSDetails,
-      // );
-
-      // await _notifications.show(
-      //   999, // Test notification ID
-      //   '🔔 Test Notifikasi',
-      //   'Ini adalah notifikasi test dari Sipelor Bedas!',
-      //   notificationDetails,
-      //   payload: 'test_notification',
-      // );
-
-      print('✅ Test notification sent');
-    } catch (e) {
-      print('❌ Error showing test notification: $e');
-    }
-  }
-
-  static Future<List<dynamic>> getPendingNotifications() async {
-    try {
-      // return await _notifications.pendingNotificationRequests();
-      return []; // Return empty list as notifications are disabled
-    } catch (e) {
-      print('❌ Error getting pending notifications: $e');
+      print('Error getting notifications: $e');
       return [];
     }
   }
 
-  static Future<void> cancelAllNotifications() async {
+  Future<int> getUnreadCount() async {
     try {
-      // await _notifications.cancelAll();
-      print('✅ All notifications cancelled');
+      final user = _supabase.auth.currentUser;
+      if (user == null) return 0;
+
+      final response = await _supabase
+          .from('notifications_new')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('is_read', false)
+          .count();
+
+      return response.count;
     } catch (e) {
-      print('❌ Error cancelling all notifications: $e');
+      print('Error getting unread count: $e');
+      return 0;
     }
   }
 
-  static Future<String> _getReminderTimeFromSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('reminder_time') ?? '1 jam sebelum';
+  Future<void> markAsRead(int id) async {
+    try {
+      await _supabase
+          .from('notifications_new')
+          .update({'is_read': true}).eq('id', id);
+    } catch (e) {
+      print('Error marking as read: $e');
+    }
   }
 
-  static Future<bool> _isBookingRemindersEnabled() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('booking_reminders_enabled') ?? true;
+  Future<void> markAllAsRead() async {
+    try {
+      final user = _supabase.auth.currentUser;
+      if (user == null) return;
+
+      await _supabase
+          .from('notifications_new')
+          .update({'is_read': true})
+          .eq('user_id', user.id)
+          .eq('is_read', false);
+    } catch (e) {
+      print('Error marking all as read: $e');
+    }
+  }
+
+  Stream<List<NotificationModel>> getNotificationsStream() {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return Stream.empty();
+
+    return _supabase
+        .from('notifications_new')
+        .stream(primaryKey: ['id'])
+        .eq('user_id', user.id)
+        .order('created_at', ascending: false)
+        .map((data) => data.map((e) => NotificationModel.fromJson(e)).toList());
+  }
+
+  Future<void> sendNotification({
+    required String userId,
+    required String title,
+    required String message,
+    required String type,
+    bool isSpecial = false,
+    String? imageUrl,
+  }) async {
+    try {
+      await _supabase.from('notifications_new').insert({
+        'user_id': userId,
+        'title': title,
+        'message': message,
+        'type': type,
+        'is_special': isSpecial,
+        'image_url': imageUrl,
+        'created_at': DateTime.now().toIso8601String(),
+      });
+    } catch (e) {
+      print('Error sending notification: $e');
+    }
+  }
+
+  // Tambahan method initialize untuk kompatibilitas
+  Future<void> initialize() async {
+    // Bisa diisi dengan inisialisasi yang diperlukan, misal setup listener global
+    print('NotificationService initialized');
+  }
+
+  // Tambahan method showTestNotification untuk testing
+  static Future<void> showTestNotification(
+      {required BuildContext context}) async {
+    final snackBar = SnackBar(content: Text('Ini adalah notifikasi test'));
+    ScaffoldMessenger.of(context).showSnackBar(snackBar);
+  }
+
+  // Send a VIP override notification
+  Future<void> sendVipOverrideNotification({
+    required String userId,
+    required String userName,
+    required String fieldName,
+    required String bookingDate,
+    required String bookingTime,
+  }) async {
+    final title = 'Pembatalan Booking Darurat';
+    final message =
+        'Maaf, Booking atas nama $userName Lapangan $fieldName pada $bookingDate, jam $bookingTime telah Kami Cancel. Dikarenakan ada Urgensi dari Pimpinan, Silahkan Menghubungi admin untuk Pergantian Jadwal dan Voucher Kompensasi Bermain 2 Jam.';
+
+    await sendNotification(
+      userId: userId,
+      title: title,
+      message: message,
+      type: 'Darurat', // Special type for emergency
+    );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/supabase_auth_service.dart';
 import '../../services/network_service.dart';
 import 'register_page.dart';
@@ -23,14 +24,55 @@ class _LoginPageState extends State<LoginPage> {
   bool _rememberMe = false;
 
   @override
+  void initState() {
+    super.initState();
+    _loadRememberMeCredentials();
+  }
+
+  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
+  Future<void> _loadRememberMeCredentials() async {
+    final prefs = await SharedPreferences.getInstance();
+    final savedEmail = prefs.getString('remember_me_email');
+    final savedPassword = prefs.getString('remember_me_password');
+    if (savedEmail != null && savedPassword != null) {
+      setState(() {
+        _emailController.text = savedEmail;
+        _passwordController.text = savedPassword;
+        _rememberMe = true;
+      });
+    }
+  }
+
+  Future<void> _saveRememberMeCredentials(String email, String password) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('remember_me_email', email);
+    await prefs.setString('remember_me_password', password);
+  }
+
+  Future<void> _clearRememberMeCredentials() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('remember_me_email');
+    await prefs.remove('remember_me_password');
+  }
+
   Future<void> _signIn() async {
     if (!_formKey.currentState!.validate()) return;
+
+    // Handle remember me credentials
+    if (_rememberMe) {
+      await _saveRememberMeCredentials(
+        _emailController.text.trim(),
+        _passwordController.text,
+      );
+    } else {
+      await _clearRememberMeCredentials();
+    }
 
     // Cek koneksi internet terlebih dahulu
     final hasInternet = await _networkService.checkInternetConnection();
@@ -204,7 +246,7 @@ class _LoginPageState extends State<LoginPage> {
                       const SizedBox(height: 20),
                       const Center(
                         child: Text(
-                          'Welcome To App Go Digital',
+                          'Welcome To App Go Digital\n Sistem Informasi Penyewaan Lapangan Olahraga SJH',
                           style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.bold,
@@ -336,7 +378,7 @@ class _LoginPageState extends State<LoginPage> {
                           _rememberMe = value ?? false;
                         });
                       },
-                      activeColor: const Color(0xFF09FF00),
+                      activeColor: const Color.fromARGB(255, 1, 107, 81),
                     ),
                     const Text(
                       'Ingat saya',
@@ -357,7 +399,7 @@ class _LoginPageState extends State<LoginPage> {
                       child: const Text(
                         'Lupa Password?',
                         style: TextStyle(
-                          color: Color(0xFF09FF00),
+                          color: Color.fromARGB(255, 0, 126, 165),
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -371,7 +413,7 @@ class _LoginPageState extends State<LoginPage> {
                 ElevatedButton(
                   onPressed: _isLoading ? null : _signIn,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF09FF00),
+                    backgroundColor: const Color.fromARGB(255, 0, 110, 105),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
@@ -405,7 +447,7 @@ class _LoginPageState extends State<LoginPage> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Text(
-                      "Don't have an account yet? ",
+                      "Don't have an account? ",
                       style: TextStyle(color: Color(0xFF6B7280)),
                     ),
                     TextButton(
@@ -419,7 +461,7 @@ class _LoginPageState extends State<LoginPage> {
                       child: const Text(
                         'Register',
                         style: TextStyle(
-                          color: Color(0xFF09FF00),
+                          color: Color.fromARGB(255, 0, 126, 165),
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -428,170 +470,6 @@ class _LoginPageState extends State<LoginPage> {
                 ),
 
                 const SizedBox(height: 24),
-
-                // Divider dan Social Login dihilangkan
-                // Row(
-                //   children: [
-                //     const Expanded(child: Divider()),
-                //     Padding(
-                //       padding: const EdgeInsets.symmetric(horizontal: 16),
-                //       child: Text(
-                //         'atau',
-                //         style: TextStyle(
-                //           color: Colors.grey[600],
-                //           fontWeight: FontWeight.w500,
-                //         ),
-                //       ),
-                //     ),
-                //     const Expanded(child: Divider()),
-                //   ],
-                // ),
-
-                // const SizedBox(height: 24),
-
-                // // Social Login Buttons
-                // Row(
-                //   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                //   children: [
-                //     // Google Sign In Button
-                //     Container(
-                //       width: 56,
-                //       height: 56,
-                //       decoration: BoxDecoration(
-                //         color: Colors.white,
-                //         borderRadius: BorderRadius.circular(16),
-                //         border: Border.all(color: const Color(0xFFE5E7EB)),
-                //         boxShadow: [
-                //           BoxShadow(
-                //             color: Colors.black.withOpacity(0.05),
-                //             blurRadius: 10,
-                //             offset: const Offset(0, 5),
-                //           ),
-                //         ],
-                //       ),
-                //       child: Material(
-                //         color: Colors.transparent,
-                //         child: InkWell(
-                //           onTap: _isLoading ? null : _signInWithGoogle,
-                //           borderRadius: BorderRadius.circular(16),
-                //           child: Center(
-                //             child: Container(
-                //               width: 24,
-                //               height: 24,
-                //               decoration: BoxDecoration(
-                //                 borderRadius: BorderRadius.circular(4),
-                //                 gradient: const LinearGradient(
-                //                   colors: [
-                //                     Color(0xFF4285F4), // Blue
-                //                     Color(0xFF34A853), // Green
-                //                     Color(0xFFFBBC05), // Yellow
-                //                     Color(0xFFEA4335), // Red
-                //                   ],
-                //                   begin: Alignment.topLeft,
-                //                   end: Alignment.bottomRight,
-                //                 ),
-                //               ),
-                //               child: const Center(
-                //                 child: Text(
-                //                   'G',
-                //                   style: TextStyle(
-                //                     color: Colors.white,
-                //                     fontSize: 16,
-                //                     fontWeight: FontWeight.bold,
-                //                   ),
-                //                 ),
-                //               ),
-                //             ),
-                //           ),
-                //         ),
-                //       ),
-                //     ),
-
-                //     // Facebook Sign In Button
-                //     Container(
-                //       width: 56,
-                //       height: 56,
-                //       decoration: BoxDecoration(
-                //         color: Colors.white,
-                //         borderRadius: BorderRadius.circular(16),
-                //         border: Border.all(color: const Color(0xFFE5E7EB)),
-                //         boxShadow: [
-                //           BoxShadow(
-                //             color: Colors.black.withOpacity(0.05),
-                //             blurRadius: 10,
-                //             offset: const Offset(0, 5),
-                //           ),
-                //         ],
-                //       ),
-                //       child: Material(
-                //         color: Colors.transparent,
-                //         child: InkWell(
-                //           onTap: _isLoading
-                //               ? null
-                //               : () {
-                //                   ScaffoldMessenger.of(context).showSnackBar(
-                //                     const SnackBar(
-                //                       content: Text(
-                //                           'Facebook Sign In akan segera tersedia'),
-                //                       backgroundColor: Colors.orange,
-                //                     ),
-                //                   );
-                //                 },
-                //           borderRadius: BorderRadius.circular(16),
-                //           child: const Center(
-                //             child: Icon(
-                //               Icons.facebook,
-                //               size: 24,
-                //               color: Color(0xFF1877F2), // Facebook Blue
-                //             ),
-                //           ),
-                //         ),
-                //       ),
-                //     ),
-
-                //     // Apple Sign In Button
-                //     Container(
-                //       width: 56,
-                //       height: 56,
-                //       decoration: BoxDecoration(
-                //         color: Colors.white,
-                //         borderRadius: BorderRadius.circular(16),
-                //         border: Border.all(color: const Color(0xFFE5E7EB)),
-                //         boxShadow: [
-                //           BoxShadow(
-                //             color: Colors.black.withOpacity(0.05),
-                //             blurRadius: 10,
-                //             offset: const Offset(0, 5),
-                //           ),
-                //         ],
-                //       ),
-                //       child: Material(
-                //         color: Colors.transparent,
-                //         child: InkWell(
-                //           onTap: _isLoading
-                //               ? null
-                //               : () {
-                //                   ScaffoldMessenger.of(context).showSnackBar(
-                //                     const SnackBar(
-                //                       content: Text(
-                //                           'Apple Sign In akan segera tersedia'),
-                //                       backgroundColor: Colors.orange,
-                //                     ),
-                //                   );
-                //                 },
-                //           borderRadius: BorderRadius.circular(16),
-                //           child: const Center(
-                //             child: Icon(
-                //               Icons.apple,
-                //               size: 24,
-                //               color: Colors.black,
-                //             ),
-                //           ),
-                //         ),
-                //       ),
-                //     ),
-                //   ],
-                // ),
               ],
             ),
           ),

@@ -3,12 +3,12 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:ui';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:carousel_slider/carousel_slider.dart'; // Added
-import 'package:cached_network_image/cached_network_image.dart'; // Added
-import 'package:intl/intl.dart'; // Added for date formatting
-import 'package:url_launcher/url_launcher.dart'; // Added for launching URLs
 import '../services/supabase_field_service.dart';
-import '../services/event_service.dart'; // Added
+import '../services/notification_service.dart';
+import '../models/notification_model.dart';
+import '../utils/notification_helper.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/event_service.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -35,20 +35,173 @@ class _HomePageState extends State<HomePage> {
   bool _isSearchFocused = false;
   List<Map<String, dynamic>> _searchResults = [];
   final SupabaseFieldService _fieldService = SupabaseFieldService();
-  final EventService _eventService = EventService(); // Added
+  final EventService _eventService = EventService();
   List<Map<String, dynamic>> _allFields = [];
-  List<Map<String, dynamic>> _activeEvents = []; // Added
+  List<Map<String, dynamic>> _events = [];
   bool _isLoading = true;
   String _userName = 'Admin'; // Default value sebelum nama pengguna dimuat
   String? _userPhotoUrl; // URL foto profile user
   int _bookingCount = 0; // Count untuk badge di navbar Pemesanan
   int _chatCount = 0; // Count untuk badge di navbar Chat
-  int _currentEventIndex = 0;
-  final CarouselSliderController _carouselController =
-      CarouselSliderController();
+  int _notificationCount = 0; // Count untuk badge notifikasi
+  bool _showNotificationOverlay = false; // Status overlay notifikasi
 
-  // Debounce timer for search
-  Timer? _searchDebounceTimer;
+  final NotificationService _notificationService = NotificationService();
+  List<NotificationModel> _notifications = [];
+
+  // State untuk notifikasi yang diperluas (expand)
+  final Set<int> _expandedNotifications = {};
+
+  void _loadNotifications() async {
+    final notifications = await _notificationService.getNotifications();
+    setState(() {
+      _notifications = notifications;
+      _notificationCount = _notifications.where((n) => !n.isRead).length;
+    });
+  }
+
+  void _setupNotificationListener() {
+    _notificationService.getNotificationsStream().listen((notifications) {
+      if (mounted) {
+        setState(() {
+          _notifications = notifications;
+          _notificationCount = _notifications.where((n) => !n.isRead).length;
+        });
+      }
+    });
+  }
+
+  void _toggleNotificationOverlay() {
+    setState(() {
+      _showNotificationOverlay = !_showNotificationOverlay;
+    });
+  }
+
+  Widget _buildNotificationOverlay() {
+    if (!_showNotificationOverlay) return const SizedBox.shrink();
+
+    return Positioned.fill(
+      child: GestureDetector(
+        onTap: () {
+          setState(() {
+            _showNotificationOverlay = false;
+          });
+        },
+        child: Container(
+          color: Colors.black54,
+          child: Center(
+            child: Container(
+              width: 320,
+              height: 400,
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                children: [
+                  const Text(
+                    'Notifikasi',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: _notifications.isEmpty
+                        ? const Center(child: Text('Tidak ada notifikasi'))
+                        : ListView.builder(
+                            itemCount: _notifications.length,
+                            itemBuilder: (context, index) {
+                              final notification = _notifications[index];
+                              return ListTile(
+                                title: Text(notification.title),
+                                subtitle: Text(
+                                  notification.message.length > 50 &&
+                                          !_expandedNotifications
+                                              .contains(notification.id)
+                                      ? '${notification.message.substring(0, 50)}...'
+                                      : notification.message,
+                                ),
+                                trailing: notification.isRead
+                                    ? null
+                                    : Container(
+                                        width: 16,
+                                        height: 16,
+                                        decoration: const BoxDecoration(
+                                          color: Colors.red,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                onTap: () {
+                                  setState(() {
+                                    _showNotificationOverlay = false;
+                                  });
+                                  showDialog(
+                                    context: context,
+                                    builder: (context) => Dialog(
+                                      insetPadding: EdgeInsets.symmetric(
+                                        horizontal:
+                                            MediaQuery.of(context).size.width *
+                                                0.1,
+                                        vertical:
+                                            MediaQuery.of(context).size.height *
+                                                0.25,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              notification.title,
+                                              style: const TextStyle(
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 12),
+                                            Expanded(
+                                              child: SingleChildScrollView(
+                                                child:
+                                                    Text(notification.message),
+                                              ),
+                                            ),
+                                            ElevatedButton(
+                                              onPressed: () =>
+                                                  Navigator.pop(context),
+                                              child: const Text('Tutup'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                          ),
+                  ),
+                  ElevatedButton(
+                    onPressed: () {
+                      setState(() {
+                        _showNotificationOverlay = false;
+                      });
+                    },
+                    child: const Text('Tutup'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -58,10 +211,37 @@ class _HomePageState extends State<HomePage> {
     _fetchUserName();
     _loadBookingCount();
     _loadChatCount();
-    _loadActiveEvents(); // Added
+    _startEventTimer();
     _setupSearchListener();
     _startChatListener(); // Start real-time chat listener
+    _loadNotifications();
+    _setupNotificationListener();
+    _loadEvents();
   }
+
+  Future<void> _loadEvents() async {
+    try {
+      final events = await _eventService.getActiveEvents();
+      if (mounted) {
+        setState(() {
+          _events = events;
+        });
+      }
+      print('✅ Loaded ${events.length} active events');
+    } catch (e) {
+      print('❌ Error loading events: $e');
+    }
+  }
+
+  // Event data from Supabase
+  // List<Map<String, dynamic>> _events = [];  // Removed duplicate declaration
+  int _eventIndex = 0;
+  Timer? _eventTimer;
+  int _transitionType = 0;
+  final Random _random = Random();
+
+  // Debounce timer for search
+  Timer? _searchDebounceTimer;
 
   @override
   void didChangeDependencies() {
@@ -217,7 +397,12 @@ class _HomePageState extends State<HomePage> {
         if (response != null) {
           setState(() {
             _userName = response['name'] ?? user.email?.split('@')[0] ?? 'User';
-            _userPhotoUrl = response['avatar_url'];
+            // Tambahkan timestamp untuk memaksa reload gambar terbaru
+            _userPhotoUrl = response['avatar_url'] != null
+                ? response['avatar_url'] +
+                    '?t=' +
+                    DateTime.now().millisecondsSinceEpoch.toString()
+                : null;
           });
           print('✅ User profile loaded: $_userName, photo: $_userPhotoUrl');
         } else {
@@ -334,6 +519,9 @@ class _HomePageState extends State<HomePage> {
     try {
       print('🔄 Loading fields from Supabase...');
       final fields = await _fieldService.getAllFields();
+      print('Fetched fields: $fields'); // Debug statement to log fetched fields
+      print(
+          'Type of fetched fields: ${fields.runtimeType}'); // Log the type of fetched fields
       print('📊 Found ${fields.length} fields from database');
 
       if (!mounted) return;
@@ -371,6 +559,7 @@ class _HomePageState extends State<HomePage> {
           print('⚠️ Error getting reviews for field ${field['id']}: $e');
         }
 
+        print('  - Field data being processed: $field');
         double rawPrice = (field['price'] ?? 0).toDouble();
         return {
           'name': field['name'] ?? 'Lapangan ${field['type']}',
@@ -387,6 +576,8 @@ class _HomePageState extends State<HomePage> {
           'id': field['id'],
           'type': field['type'],
           'status': field['status'],
+          'jenis_retribusi': field['jenis_retribusi'],
+          'kategori': field['kategori'] ?? field['category'],
         };
       }));
 
@@ -408,22 +599,15 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // New method to load active events
-  Future<void> _loadActiveEvents() async {
-    if (!mounted) return;
-    try {
-      print('🔄 Loading active events from Supabase...');
-      final events = await _eventService.getActiveEvents();
-      print('📊 Found ${events.length} active events from database');
-      if (mounted) {
+  void _startEventTimer() {
+    _eventTimer = Timer.periodic(const Duration(seconds: 4), (timer) {
+      if (mounted && _events.isNotEmpty) {
         setState(() {
-          _activeEvents = events;
+          _eventIndex = (_eventIndex + 1) % _events.length;
+          _transitionType = _random.nextInt(3);
         });
       }
-      print('✅ Successfully loaded ${_activeEvents.length} active events');
-    } catch (e) {
-      print('❌ Error loading active events: $e');
-    }
+    });
   }
 
   void _setupSearchListener() {
@@ -438,6 +622,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _eventTimer?.cancel();
     _searchDebounceTimer?.cancel();
     _searchController.dispose();
     _searchFocusNode.dispose();
@@ -663,18 +848,48 @@ class _HomePageState extends State<HomePage> {
                                     Row(
                                       children: [
                                         const SizedBox(width: 8),
-                                        Container(
-                                          padding: const EdgeInsets.all(12),
-                                          decoration: BoxDecoration(
-                                            color:
-                                                Colors.white.withOpacity(0.1),
-                                            borderRadius:
-                                                BorderRadius.circular(16),
+                                        GestureDetector(
+                                          onTap: () {
+                                            Navigator.pushNamed(
+                                              context,
+                                              '/notification-list',
+                                            );
+                                          },
+                                          child: Container(
+                                            padding: const EdgeInsets.all(12),
+                                            decoration: BoxDecoration(
+                                              color:
+                                                  Colors.white.withOpacity(0.1),
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                            ),
+                                            child: Stack(
+                                              clipBehavior: Clip.none,
+                                              children: [
+                                                const Icon(
+                                                    Icons.notifications_none,
+                                                    color: Colors.white,
+                                                    size: 28),
+                                                if (_notificationCount > 0)
+                                                  Positioned(
+                                                    right: -2,
+                                                    top: -2,
+                                                    child: Container(
+                                                      width: 14,
+                                                      height: 14,
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.red,
+                                                        shape: BoxShape.circle,
+                                                        border: Border.all(
+                                                          color: Colors.white,
+                                                          width: 2,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
                                           ),
-                                          child: const Icon(
-                                              Icons.notifications_none,
-                                              color: Colors.white,
-                                              size: 28),
                                         ),
                                       ],
                                     ),
@@ -782,7 +997,7 @@ class _HomePageState extends State<HomePage> {
                                             boxShadow: [
                                               BoxShadow(
                                                 color: Colors.black
-                                                    .withOpacity(0.1),
+                                                    .withValues(alpha: 0.1),
                                                 blurRadius: 8,
                                                 offset: const Offset(0, 4),
                                               ),
@@ -1098,238 +1313,173 @@ class _HomePageState extends State<HomePage> {
                         ],
                       ),
                       const SizedBox(height: 16),
-                      _activeEvents.isEmpty
-                          ? Container(
-                              height: 200,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withOpacity(0.1),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: const Center(
-                                child: Text(
-                                  'Tidak ada event aktif saat ini.',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    color: Colors.grey,
-                                  ),
-                                ),
-                              ),
-                            )
-                          : Column(
-                              children: [
-                                CarouselSlider.builder(
-                                  carouselController: _carouselController,
-                                  options: CarouselOptions(
-                                    height: 200,
-                                    autoPlay: true,
-                                    enlargeCenterPage: true,
-                                    aspectRatio: 16 / 9,
-                                    viewportFraction: 1,
-                                    onPageChanged: (index, reason) {
-                                      setState(() {
-                                        _currentEventIndex = index;
-                                      });
-                                    },
-                                  ),
-                                  itemCount: _activeEvents.length,
-                                  itemBuilder: (context, index, realIndex) {
-                                    final event = _activeEvents[index];
-                                    return GestureDetector(
-                                      onTap: () {
-                                        // Handle tap on event, e.g., navigate to event detail page
-                                        // Navigator.pushNamed(context, '/event-detail', arguments: event);
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                                'Event: ${event['title']}'),
+                      Container(
+                        height: 200,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.1),
+                              blurRadius: 8,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Stack(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 500),
+                                child: _events.isEmpty
+                                    ? const SizedBox.shrink()
+                                    : Stack(
+                                        children: [
+                                          Image.network(
+                                            _events[_eventIndex]['image_url'] ??
+                                                '',
+                                            key: ValueKey(_eventIndex),
+                                            width: double.infinity,
+                                            height: double.infinity,
+                                            fit: BoxFit.cover,
                                           ),
-                                        );
-                                      },
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          borderRadius:
-                                              BorderRadius.circular(16),
-                                          color: Colors.grey,
-                                        ),
-                                        child: Stack(
-                                          fit: StackFit.expand,
-                                          children: [
-                                            ClipRRect(
-                                              borderRadius:
-                                                  BorderRadius.circular(16),
-                                              child: CachedNetworkImage(
-                                                imageUrl:
-                                                    event['image_url'] ?? '',
-                                                fit: BoxFit.cover,
-                                                placeholder: (context, url) =>
-                                                    const Center(
-                                                        child:
-                                                            CircularProgressIndicator()),
-                                                errorWidget: (context, url,
-                                                        error) =>
-                                                    Image.asset(
-                                                        'assets/images/gdindoor.jpg',
-                                                        fit: BoxFit
-                                                            .cover), // Fallback to local asset
-                                              ),
-                                            ),
-                                            Positioned(
-                                              bottom: 16,
-                                              left: 16,
-                                              right: 16,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.all(8),
-                                                decoration: BoxDecoration(
-                                                  color: Colors.black
-                                                      .withOpacity(0.5),
-                                                  borderRadius:
-                                                      BorderRadius.circular(8),
-                                                ),
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      event['title'],
-                                                      style: const TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 18,
-                                                        fontWeight:
-                                                            FontWeight.bold,
-                                                      ),
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
+                                          Positioned(
+                                            top: 16,
+                                            left: 0,
+                                            right: 0,
+                                            child: Container(
+                                              alignment: Alignment.topCenter,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 16),
+                                              child: Text(
+                                                _events[_eventIndex]['title'] ??
+                                                    '',
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.normal,
+                                                  color: Colors.white,
+                                                  shadows: [
+                                                    Shadow(
+                                                      blurRadius: 4,
+                                                      color: Colors.black54,
+                                                      offset: Offset(0, 2),
                                                     ),
-                                                    if (event['description'] !=
-                                                            null &&
-                                                        event['description']
-                                                            .isNotEmpty)
-                                                      Text(
-                                                        event['description'],
-                                                        style: const TextStyle(
-                                                          color: Colors.white70,
-                                                          fontSize: 12,
-                                                        ),
-                                                        maxLines: 2,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                      ),
-                                                    // Add button to launch URL if event_url is present
-                                                    if (event['event_url'] !=
-                                                            null &&
-                                                        event['event_url']
-                                                            .isNotEmpty)
-                                                      Padding(
-                                                        padding:
-                                                            const EdgeInsets
-                                                                .only(top: 8.0),
-                                                        child: ElevatedButton(
-                                                          onPressed: () async {
-                                                            String url = event[
-                                                                    'event_url'] ??
-                                                                '';
-                                                            if (url.isNotEmpty &&
-                                                                !url.startsWith(
-                                                                    'http://') &&
-                                                                !url.startsWith(
-                                                                    'https://')) {
-                                                              url =
-                                                                  'https://$url';
-                                                            }
-                                                            print(
-                                                                'Attempting to launch URL: $url'); // Debug print
-                                                            if (await canLaunchUrl(
-                                                                Uri.parse(
-                                                                    url))) {
-                                                              await launchUrl(
-                                                                  Uri.parse(
-                                                                      url));
-                                                            } else {
-                                                              ScaffoldMessenger
-                                                                      .of(context)
-                                                                  .showSnackBar(
-                                                                SnackBar(
-                                                                    content: Text(
-                                                                        'Could not launch $url')),
-                                                              );
-                                                            }
-                                                          },
-                                                          style: ElevatedButton
-                                                              .styleFrom(
-                                                            backgroundColor:
-                                                                const Color
-                                                                    .fromARGB(
-                                                                    255,
-                                                                    9,
-                                                                    255,
-                                                                    0),
-                                                            foregroundColor:
-                                                                Colors.white,
-                                                            shape:
-                                                                RoundedRectangleBorder(
-                                                              borderRadius:
-                                                                  BorderRadius
-                                                                      .circular(
-                                                                          8),
-                                                            ),
-                                                          ),
-                                                          child: const Text(
-                                                              'Lihat Detail Event'),
-                                                        ),
-                                                      ),
                                                   ],
                                                 ),
+                                                textAlign: TextAlign.center,
                                               ),
                                             ),
-                                          ],
-                                        ),
+                                          ),
+                                          Positioned(
+                                            bottom: 16,
+                                            left: 16,
+                                            right: 16,
+                                            child: Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                ElevatedButton(
+                                                  onPressed: () async {
+                                                    final event =
+                                                        _events[_eventIndex];
+                                                    final url =
+                                                        event['detail_url'] ??
+                                                            event['url'] ??
+                                                            '';
+                                                    if (url.isNotEmpty) {
+                                                      final uri =
+                                                          Uri.parse(url);
+                                                      if (await canLaunchUrl(
+                                                          uri)) {
+                                                        await launchUrl(uri);
+                                                      } else {
+                                                        ScaffoldMessenger.of(
+                                                                context)
+                                                            .showSnackBar(
+                                                          const SnackBar(
+                                                              content: Text(
+                                                                  'Tidak dapat membuka link detail event')),
+                                                        );
+                                                      }
+                                                    } else {
+                                                      Navigator.pushNamed(
+                                                        context,
+                                                        '/event-detail',
+                                                        arguments: event,
+                                                      );
+                                                    }
+                                                  },
+                                                  style:
+                                                      ElevatedButton.styleFrom(
+                                                    backgroundColor:
+                                                        Colors.white70,
+                                                    shape:
+                                                        RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                    ),
+                                                  ),
+                                                  child: const Text(
+                                                      'Lihat Detail'),
+                                                ),
+                                                if (_events[_eventIndex][
+                                                            'registration_link'] !=
+                                                        null &&
+                                                    _events[_eventIndex][
+                                                            'registration_link']
+                                                        .toString()
+                                                        .isNotEmpty)
+                                                  ElevatedButton(
+                                                    onPressed: () async {
+                                                      final url = _events[
+                                                              _eventIndex]
+                                                          ['registration_link'];
+                                                      if (url != null &&
+                                                          url.isNotEmpty) {
+                                                        final uri =
+                                                            Uri.parse(url);
+                                                        if (await canLaunchUrl(
+                                                            uri)) {
+                                                          await launchUrl(uri);
+                                                        } else {
+                                                          ScaffoldMessenger.of(
+                                                                  context)
+                                                              .showSnackBar(
+                                                            const SnackBar(
+                                                                content: Text(
+                                                                    'Tidak dapat membuka link registrasi')),
+                                                          );
+                                                        }
+                                                      }
+                                                    },
+                                                    style: ElevatedButton
+                                                        .styleFrom(
+                                                      backgroundColor: Colors
+                                                          .greenAccent.shade700,
+                                                      shape:
+                                                          RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      ),
+                                                    ),
+                                                    child: const Text(
+                                                        'Registrasi'),
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: _activeEvents
-                                      .asMap()
-                                      .entries
-                                      .map((entry) {
-                                    return GestureDetector(
-                                      onTap: () => _carouselController
-                                          .animateToPage(entry.key),
-                                      child: Container(
-                                        width: 8.0,
-                                        height: 8.0,
-                                        margin: const EdgeInsets.symmetric(
-                                            vertical: 8.0, horizontal: 4.0),
-                                        decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color:
-                                                (Theme.of(context).brightness ==
-                                                            Brightness.dark
-                                                        ? Colors.white
-                                                        : Colors.black)
-                                                    .withOpacity(
-                                                        _currentEventIndex ==
-                                                                entry.key
-                                                            ? 0.9
-                                                            : 0.4)),
-                                      ),
-                                    );
-                                  }).toList(),
-                                ),
-                              ],
+                              ),
                             ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -1357,7 +1507,7 @@ class _HomePageState extends State<HomePage> {
                                 borderRadius: BorderRadius.circular(16),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: Colors.black.withOpacity(0.1),
+                                    color: Colors.black.withValues(alpha: 0.1),
                                     blurRadius: 8,
                                     offset: const Offset(0, 4),
                                   ),
@@ -1388,7 +1538,8 @@ class _HomePageState extends State<HomePage> {
                                     borderRadius: BorderRadius.circular(16),
                                     boxShadow: [
                                       BoxShadow(
-                                        color: Colors.black.withOpacity(0.1),
+                                        color:
+                                            Colors.black.withValues(alpha: 0.1),
                                         blurRadius: 8,
                                         offset: const Offset(0, 4),
                                       ),
@@ -1448,7 +1599,7 @@ class _HomePageState extends State<HomePage> {
                                     ),
                                     const SizedBox(height: 8),
                                     SizedBox(
-                                      height: 280,
+                                      height: 310,
                                       child: ListView.builder(
                                         scrollDirection: Axis.horizontal,
                                         itemCount: _allFields.length,
@@ -1472,7 +1623,11 @@ class _HomePageState extends State<HomePage> {
                                                   field['reviews'].toString(),
                                               imageAsset: field['image'],
                                               status: field['status'],
-                                              id: field['id'], // Add field ID
+                                              id: field['id'],
+                                              jenisRetribusi:
+                                                  field['jenis_retribusi'],
+                                              kategori: field['kategori'],
+                                              tipe: field['type'],
                                             ),
                                           );
                                         },
@@ -1483,8 +1638,6 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
-
                 const SizedBox(height: 20),
               ],
             ),
@@ -1516,7 +1669,7 @@ class _KategoriGrid extends StatelessWidget {
         label: 'Tiket',
         icon: Icons.confirmation_num,
         color: Colors.purple,
-        route: '/tiket'),
+        route: '/tiket_konser_pertandingan'),
     _KategoriItem(
         label: 'Moment',
         icon: Icons.camera_alt,
@@ -1568,7 +1721,7 @@ class _KategoriGrid extends StatelessWidget {
                 width: itemSize,
                 height: itemSize,
                 decoration: BoxDecoration(
-                  color: item.color.withOpacity(0.15),
+                  color: item.color.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(item.icon, color: item.color, size: itemSize * 0.5),
@@ -1617,6 +1770,9 @@ class _RekomendasiCard extends StatelessWidget {
   final String imageAsset;
   final String? status;
   final String? id; // Add field ID
+  final String? jenisRetribusi;
+  final String? kategori;
+  final String? tipe;
 
   const _RekomendasiCard({
     required this.title,
@@ -1627,10 +1783,15 @@ class _RekomendasiCard extends StatelessWidget {
     required this.imageAsset,
     this.status,
     this.id, // Add field ID parameter
+    this.jenisRetribusi,
+    this.kategori,
+    this.tipe,
   });
 
   @override
   Widget build(BuildContext context) {
+    print(
+        'RekomendasiCard build: title=$title, jenisRetribusi=$jenisRetribusi, kategori=$kategori, tipe=$tipe');
     return GestureDetector(
       onTap: () {
         Navigator.pushNamed(
@@ -1644,18 +1805,21 @@ class _RekomendasiCard extends StatelessWidget {
             'reviews': reviews,
             'image': imageAsset,
             'status': status,
-            'id': id, // Add field ID to arguments
+            'id': id,
+            'jenis_retribusi': jenisRetribusi,
+            'kategori': kategori,
+            'tipe': tipe,
           },
         );
       },
       child: Container(
-        width: 200,
+        width: 240,
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.1),
+              color: Colors.black.withValues(alpha: 0.1),
               blurRadius: 8,
               offset: const Offset(0, 4),
             ),
@@ -1774,6 +1938,28 @@ class _RekomendasiCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  const SizedBox(height: 4),
+                  if (jenisRetribusi != null)
+                    Text(
+                      'Retribusi: $jenisRetribusi',
+                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (kategori != null)
+                    Text(
+                      'Kategori: $kategori',
+                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (tipe != null)
+                    Text(
+                      'Tipe: $tipe',
+                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   const SizedBox(height: 8),
                   Row(
                     children: [

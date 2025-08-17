@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../services/notification_service.dart';
 
 class NotificationsSettingsPage extends StatefulWidget {
   const NotificationsSettingsPage({super.key});
@@ -275,14 +274,6 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> {
               title: 'Aksi Cepat',
               icon: Icons.settings,
               children: [
-                _buildActionTile(
-                  title: 'Test Notifikasi',
-                  subtitle: 'Kirim notifikasi test',
-                  icon: Icons.send,
-                  onTap: () {
-                    _showTestNotificationDialog();
-                  },
-                ),
                 _buildActionTile(
                   title: 'Reset Pengaturan',
                   subtitle: 'Kembalikan ke pengaturan default',
@@ -577,7 +568,8 @@ class _NotificationsSettingsPageState extends State<NotificationsSettingsPage> {
 
   void _sendTestNotification() async {
     try {
-      await NotificationService.showTestNotification(context: context);
+      // Aksi test notifikasi dihilangkan sesuai permintaan
+      // await NotificationService.showTestNotification(context: context);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

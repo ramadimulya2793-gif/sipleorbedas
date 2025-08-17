@@ -103,13 +103,13 @@ class ExcelExportService {
       final excel = Excel.createExcel();
       
       // Buat sheet summary
-      await ExcelExportHelpers.createSummarySheet(excel, startDate);
+      await ExcelExportHelpers.createSummarySheet(excel, startDate, endDate);
       
       // Buat sheet detail booking
-      await ExcelExportHelpers.createBookingDetailSheet(excel, startDate);
+      await ExcelExportHelpers.createBookingDetailSheet(excel, startDate, endDate);
       
       // Buat sheet analisis lapangan
-      await ExcelExportHelpers.createFieldAnalysisSheet(excel, startDate);
+      await ExcelExportHelpers.createFieldAnalysisSheet(excel, startDate, endDate);
       
       final excelBytes = excel.encode()!;
       final directory = await getApplicationDocumentsDirectory();

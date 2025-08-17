@@ -3,6 +3,28 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseFieldService {
   final SupabaseClient _supabase = Supabase.instance.client;
 
+  // Get all fields with ratings using RPC
+  Future<List<Map<String, dynamic>>> getAllFieldsWithRatings() async {
+    try {
+      print('🔍 Fetching fields with ratings from Supabase via RPC...');
+      final response = await _supabase.rpc('get_fields_with_ratings');
+
+      final fields =
+          (response as List).map((e) => Map<String, dynamic>.from(e)).toList();
+
+      print('📋 Retrieved ${fields.length} fields with ratings');
+      for (var field in fields) {
+        print(
+            '  - ${field['name']} (${field['id']}) - Rating: ${field['average_rating']} (${field['total_reviews']} reviews)');
+      }
+
+      return fields;
+    } catch (e) {
+      print('❌ Error getting all fields with ratings: $e');
+      return [];
+    }
+  }
+
   // Get all fields stream
   Stream<List<Map<String, dynamic>>> getFieldsStream() {
     return _supabase

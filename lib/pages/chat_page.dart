@@ -99,7 +99,7 @@ class _ChatPageState extends State<ChatPage> {
       await _markMessagesAsRead();
 
       // Refresh chat count in home page
-      await HomePage.refreshChatCount();
+      HomePage.refreshChatCount();
     } catch (e) {
       print('❌ Error loading chat messages: $e');
       setState(() {

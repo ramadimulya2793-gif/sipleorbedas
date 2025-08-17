@@ -33,7 +33,7 @@ dependencies:
 
   
   # Core dependencies
-  shared_preferences: ^2.2.2
+  shared_preferences: ^2.5.3
   file_picker: ^10.2.2
   path: ^1.8.3
   
@@ -71,6 +71,7 @@ dependencies:
   # flutter_local_notifications: ^14.1.5
   # workmanager: ^0.5.2
   timezone: ^0.10.1
+  provider: ^6.1.5
 
 dev_dependencies:
   flutter_test:
@@ -114,20 +115,20 @@ flutter:
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/logo/icon_Sipelor.png"
+  image_path: "assets/logo/icon_sipelor.png"
   min_sdk_android: 21 # android min sdk min:16, default 21
   web:
     generate: true
-    image_path: "assets/logo/icon_Sipelor.png"
+    image_path: "assets/logo/icon_sipelor.png"
     background_color: "#hexcode"
     theme_color: "#hexcode"
   windows:
     generate: true
-    image_path: "assets/logo/icon_Sipelor.png"
+    image_path: "assets/logo/icon_sipelor.png"
     icon_size: 48 # min:48, max:256, default: 48
   macos:
     generate: true
-    image_path: "assets/logo/icon_Sipelor.png"
+    image_path: "assets/logo/icon_sipelor.png"
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

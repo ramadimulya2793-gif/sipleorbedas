@@ -229,6 +229,17 @@ class _ExportLaporanPageState extends State<ExportLaporanPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        title: const Text('Export Laporan'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            Navigator.pop(context);
+          },
+        ),
+        backgroundColor: const Color.fromARGB(255, 0, 61, 41),
+        foregroundColor: Colors.white,
+      ),
       body: _isLoading
           ? const Center(
               child: CircularProgressIndicator(

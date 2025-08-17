@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
 import 'pages/splash_screen.dart';
 import 'pages/home_page.dart';
 import 'pages/search_page.dart';
@@ -23,66 +24,13 @@ import 'pages/connection_status_page.dart';
 import 'pages/network_error_page.dart';
 import 'pages/review_page.dart';
 import 'pages/chat_page.dart';
+import 'pages/notification_list_page.dart';
+import 'pages/notification_detail_page.dart';
+import 'pages/tiket_konser_pertandingan_page.dart';
+import 'models/notification_model.dart';
 import 'services/connection_service.dart';
 import 'services/notification_service.dart';
-
-// Tambahkan page dummy
-class DummyPage extends StatelessWidget {
-  final String title;
-  const DummyPage(this.title, {super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(child: Text('Ini halaman $title')),
-    );
-  }
-}
-
-class EventGalleryPage extends StatefulWidget {
-  const EventGalleryPage({super.key});
-
-  @override
-  State<EventGalleryPage> createState() => _EventGalleryPageState();
-}
-
-class _EventGalleryPageState extends State<EventGalleryPage> {
-  final List<String> _eventImages = [
-    'assets/images/ndx.jpg',
-    'assets/images/FORNAS.jpeg',
-    'assets/images/SO7.jpg',
-  ];
-  int _currentIndex = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Event Gallery')),
-      body: Center(
-        child: PageView.builder(
-          itemCount: _eventImages.length,
-          controller: PageController(initialPage: _currentIndex),
-          onPageChanged: (i) => setState(() => _currentIndex = i),
-          itemBuilder: (context, i) {
-            return Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24),
-                child: Image.asset(
-                  _eventImages[i],
-                  fit: BoxFit.contain,
-                  width: double.infinity,
-                  height: double.infinity,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
+import 'providers/user_profile_provider.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -104,11 +52,19 @@ void main() async {
   connectionService.setupPeriodicConnectionCheck();
 
   // Initialize notification service
-  await NotificationService.initialize();
+  final notificationService = NotificationService();
+  await notificationService.initialize();
 
   print('App initialized successfully');
 
-  runApp(const MyApp());
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => UserProfileProvider()),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {
@@ -146,11 +102,12 @@ class MyApp extends StatelessWidget {
         '/bupati-cup': (context) => const DummyPage('Bupati Cup'),
         '/multi-event': (context) => const DummyPage('Multi Event'),
         '/tiket': (context) => const DummyPage('Tiket'),
+        '/tiket_konser_pertandingan': (context) =>
+            const TiketKonserPertandinganPage(),
         '/moment': (context) => const DummyPage('Moment'),
         '/kegiatan': (context) => const DummyPage('Kegiatan'),
         '/festival': (context) => const DummyPage('Festival'),
         '/lainnya': (context) => const DummyPage('Lainnya'),
-        '/event-gallery': (context) => const EventGalleryPage(),
         '/cari-lapangan': (context) {
           final args = ModalRoute.of(context)!.settings.arguments;
           final searchQuery = args is String ? args : null;
@@ -211,7 +168,26 @@ class MyApp extends StatelessWidget {
           return ReviewPage(booking: booking);
         },
         '/chat': (context) => const ChatPage(),
+        '/notification-list': (context) => const NotificationListPage(),
+        '/notification-detail': (context) {
+          final args = ModalRoute.of(context)!.settings.arguments;
+          final notification = args as NotificationModel;
+          return NotificationDetailPage(notification: notification);
+        },
       },
+    );
+  }
+}
+
+class DummyPage extends StatelessWidget {
+  final String title;
+  const DummyPage(this.title, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: Center(child: Text('Ini halaman $title')),
     );
   }
 }

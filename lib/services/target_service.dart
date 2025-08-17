@@ -7,7 +7,7 @@ class TargetService extends ChangeNotifier {
   factory TargetService() => _instance;
   TargetService._internal();
 
-  double _yearlyTarget = 5000000000; // Default target 5 miliar per tahun
+  double _yearlyTarget = 0; // Default target 0
   double _currentRevenue = 0.0; // Will be updated from booking service
   bool _isUsingRealData = true; // Flag to track if using real data or manual
 
@@ -21,12 +21,14 @@ class TargetService extends ChangeNotifier {
   Future<void> loadTarget() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _yearlyTarget = prefs.getDouble('yearly_target') ?? 5000000000;
+      _yearlyTarget = prefs.getDouble('yearly_target') ?? 0; // Default to 0
+      print('🔍 Debug: TargetService - Loaded yearly_target: $_yearlyTarget');
 
       // Get current revenue from Supabase booking service (REAL DATA)
       await updateCurrentRevenue();
 
       notifyListeners();
+      print('🔍 Debug: TargetService - notifyListeners called in loadTarget');
     } catch (e) {
       print('Error loading target: $e');
     }
@@ -38,7 +40,9 @@ class TargetService extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setDouble('yearly_target', target);
       _yearlyTarget = target;
+      print('🔍 Debug: TargetService - Saved yearly_target: $_yearlyTarget');
       notifyListeners();
+      print('🔍 Debug: TargetService - notifyListeners called in saveTarget');
     } catch (e) {
       print('Error saving target: $e');
     }

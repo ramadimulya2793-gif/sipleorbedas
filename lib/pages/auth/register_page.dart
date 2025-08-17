@@ -509,7 +509,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             TextSpan(
                               text: 'Syarat dan Ketentuan',
                               style: const TextStyle(
-                                color: Color(0xFF09FF00),
+                                color: const Color.fromARGB(255, 0, 110, 105),
                                 fontWeight: FontWeight.bold,
                               ),
                               recognizer: TapGestureRecognizer()
@@ -521,7 +521,7 @@ class _RegisterPageState extends State<RegisterPage> {
                             TextSpan(
                               text: 'Kebijakan Privasi',
                               style: const TextStyle(
-                                color: Color(0xFF09FF00),
+                                color: const Color.fromARGB(255, 0, 110, 105),
                                 fontWeight: FontWeight.bold,
                               ),
                               recognizer: TapGestureRecognizer()
@@ -542,7 +542,7 @@ class _RegisterPageState extends State<RegisterPage> {
                 ElevatedButton(
                   onPressed: _isLoading ? null : _signUp,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF09FF00),
+                    backgroundColor: const Color.fromARGB(255, 0, 110, 105),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(
@@ -588,7 +588,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       child: const Text(
                         'Login',
                         style: TextStyle(
-                          color: Color(0xFF09FF00),
+                          color: const Color.fromARGB(255, 0, 110, 105),
                           fontWeight: FontWeight.bold,
                         ),
                       ),
